@@ -101,6 +101,9 @@ impl Hold {
             return true;
         }
         if self.chord {
+            if !allow_grace && !chord_repeating {
+                return false;
+            }
             let grace = if chord_repeating {
                 LEGACY_CHORD_GRACE
             } else {
@@ -476,5 +479,16 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn chords_do_not_auto_move_in_tap_mode() {
+        let mut input = DirectionInput::new();
+        input.press(&key('a'), false, true);
+        input.press(&key('w'), false, true);
+        // Mini-game style input uses allow_grace=false for tap semantics.
+        assert_eq!(input.axes(0.05, false, false).0, 0.0);
+        // Auto-repeat still resumes continuous horizontal movement.
+        input.press(&key('a'), false, true);
+        assert_eq!(input.axes(0.05, false, false).0, -1.0);
     }
 }
