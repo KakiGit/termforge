@@ -2,18 +2,18 @@
 //!
 //! Terminals such as Ghostty, Kitty, WezTerm, and Konsole can display true
 //! pixel images via the Kitty graphics protocol (`ESC_G ... ESC\`). Termforge
-//! encodes the scene framebuffer as a compressed PNG, upscales it gently with
-//! bilinear filtering for smooth gradients, and streams it as chunked graphics
-//! commands. Supported terminals are detected from the environment; set
-//! `HATCHWICK_GRAPHICS=kitty` to force it or `HATCHWICK_GRAPHICS=cell` to
+//! encodes the scene framebuffer as a compressed PNG and streams it as chunked
+//! graphics commands. Supported terminals are detected from the environment;
+//! set `HATCHWICK_GRAPHICS=kitty` to force it or `HATCHWICK_GRAPHICS=cell` to
 //! disable it.
 
 use std::env;
 use std::io::Write;
 
+use crate::caps::cell_pixel_size;
+
 const KITTY_IMAGE_ID: u32 = 1;
 const CHUNK_SIZE: usize = 4096;
-const UPSCALE: u32 = 2;
 
 /// A rendered scene image positioned at a terminal cell rectangle.
 #[derive(Debug, Clone)]
@@ -134,60 +134,75 @@ fn write_cursor(out: &mut Vec<u8>, x: i32, y: i32) {
     let _ = write!(out, "\x1b[{row};{col}H");
 }
 
+const MAX_IMAGE_PIXELS: u32 = 1_200_000;
+
 fn encode_scene_png(image: &SceneImage) -> Vec<u8> {
     let width = image.width.max(0) as u32;
     let height = image.height.max(0) as u32;
-    let (rgba, out_w, out_h) = upscale_bilinear(&image.rgba, width, height, UPSCALE);
+    let (rgba, out_w, out_h) = size_scene_image(image, width, height);
     encode_png(&rgba, out_w, out_h)
 }
 
-fn upscale_bilinear(rgba: &[u8], width: u32, height: u32, factor: u32) -> (Vec<u8>, u32, u32) {
-    if width == 0 || height == 0 || factor <= 1 {
-        return (rgba.to_vec(), width, height);
-    }
-    let out_w = width * factor;
-    let out_h = height * factor;
-    let mut out = vec![0u8; (out_w * out_h * 4) as usize];
-    let sample = |x: i32, y: i32, channel: usize| -> f32 {
-        let cx = x.clamp(0, width as i32 - 1) as usize;
-        let cy = y.clamp(0, height as i32 - 1) as usize;
-        f32::from(rgba[(cy * width as usize + cx) * 4 + channel])
+fn size_scene_image(image: &SceneImage, width: u32, height: u32) -> (Vec<u8>, u32, u32) {
+    let Some((cell_w, cell_h)) = cell_pixel_size() else {
+        return (image.rgba.clone(), width, height);
     };
-    for dy in 0..out_h {
-        let fy = (dy as f32 + 0.5) / factor as f32 - 0.5;
-        let y0 = fy.floor() as i32;
-        let wy = fy - y0 as f32;
-        for dx in 0..out_w {
-            let fx = (dx as f32 + 0.5) / factor as f32 - 0.5;
-            let x0 = fx.floor() as i32;
-            let wx = fx - x0 as f32;
-            let dest = ((dy * out_w + dx) * 4) as usize;
-            for channel in 0..4 {
-                let top = sample(x0, y0, channel) * (1.0 - wx) + sample(x0 + 1, y0, channel) * wx;
-                let bottom =
-                    sample(x0, y0 + 1, channel) * (1.0 - wx) + sample(x0 + 1, y0 + 1, channel) * wx;
-                let value = top * (1.0 - wy) + bottom * wy;
-                out[dest + channel] = value.round().clamp(0.0, 255.0) as u8;
-            }
+    let cols = image.cols.max(1) as u32;
+    let rows = image.rows.max(1) as u32;
+    let mut target_w = cols * cell_w;
+    let mut target_h = rows * cell_h;
+    if target_w * target_h > MAX_IMAGE_PIXELS {
+        let scale = ((MAX_IMAGE_PIXELS as f64) / f64::from(target_w * target_h)).sqrt();
+        target_w = ((target_w as f64 * scale).round() as u32).max(1);
+        target_h = ((target_h as f64 * scale).round() as u32).max(1);
+    }
+    if target_w == width && target_h == height {
+        return (image.rgba.clone(), width, height);
+    }
+    (
+        upscale_to(&image.rgba, width, height, target_w, target_h),
+        target_w,
+        target_h,
+    )
+}
+
+fn upscale_to(rgba: &[u8], width: u32, height: u32, target_w: u32, target_h: u32) -> Vec<u8> {
+    if width == 0 || height == 0 || target_w == 0 || target_h == 0 {
+        return Vec::new();
+    }
+    let mut out = vec![0u8; (target_w * target_h * 4) as usize];
+    for dy in 0..target_h {
+        let sy = dy * height / target_h;
+        for dx in 0..target_w {
+            let sx = dx * width / target_w;
+            let src = ((sy * width + sx) * 4) as usize;
+            let dst = ((dy * target_w + dx) * 4) as usize;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
         }
     }
-    (out, out_w, out_h)
+    out
 }
 
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let row_bytes = width as usize * 4;
-    let mut raw = Vec::with_capacity((row_bytes + 1) * height as usize);
-    for row in rgba.chunks_exact(row_bytes.max(1)).take(height as usize) {
+    let mut raw = Vec::with_capacity((width as usize * 3 + 1) * height as usize);
+    for row in rgba
+        .as_chunks::<4>()
+        .0
+        .chunks(width as usize)
+        .take(height as usize)
+    {
         raw.push(0);
-        raw.extend_from_slice(row);
+        for pixel in row {
+            raw.extend_from_slice(&[pixel[0], pixel[1], pixel[2]]);
+        }
     }
-    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 4);
     let mut png = Vec::with_capacity(compressed.len() + 64);
     png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
     push_chunk(&mut png, b"IHDR", &ihdr);
     push_chunk(&mut png, b"IDAT", &compressed);
     push_chunk(&mut png, b"IEND", &[]);
@@ -260,7 +275,7 @@ mod tests {
         assert!(png.windows(4).any(|window| window == b"IEND"));
         let ihdr_len = u32::from_be_bytes([png[8], png[9], png[10], png[11]]);
         assert_eq!(ihdr_len, 13);
-        // The IDAT zlib stream must inflate to filtered RGBA scanlines.
+        // The IDAT zlib stream must inflate to filtered RGB scanlines.
         let idat_start = 8 + 12 + 13;
         let idat_len = u32::from_be_bytes([
             png[idat_start],
@@ -270,8 +285,8 @@ mod tests {
         ]) as usize;
         let idat = &png[idat_start + 8..idat_start + 8 + idat_len];
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(idat).expect("valid zlib");
-        assert_eq!(raw.len(), 4 * (1 + 4 * 4));
-        assert!(raw.chunks(17).all(|row| row[0] == 0));
+        assert_eq!(raw.len(), 4 * (1 + 4 * 3));
+        assert!(raw.chunks(13).all(|row| row[0] == 0));
     }
 
     #[test]
@@ -301,11 +316,16 @@ mod tests {
     }
 
     #[test]
-    fn bilinear_upscale_preserves_dimensions() {
-        let rgba = vec![10u8; 2 * 2 * 4];
-        let (out, width, height) = upscale_bilinear(&rgba, 2, 2, 2);
-        assert_eq!((width, height), (4, 4));
-        assert!(out.iter().all(|value| *value == 10));
+    fn nearest_upscale_repeats_source_pixels() {
+        let rgba = [
+            255u8, 0, 0, 255, 0, 255, 0, 255, // red, green
+            0, 0, 255, 255, 255, 255, 255, 255, // blue, white
+        ];
+        let out = upscale_to(&rgba, 2, 2, 6, 4);
+        assert_eq!(out.len(), 6 * 4 * 4);
+        assert_eq!(&out[0..4], &[255, 0, 0, 255]);
+        assert_eq!(&out[4..8], &[255, 0, 0, 255]);
+        assert_eq!(&out[12..16], &[0, 255, 0, 255]);
     }
 
     #[test]

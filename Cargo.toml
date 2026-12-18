@@ -21,3 +21,6 @@ all-features = true
 [profile.release]
 lto = true
 strip = true
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3

@@ -78,7 +78,7 @@ impl TerminalCapabilities {
 }
 
 #[cfg(target_os = "linux")]
-fn cell_pixel_size() -> Option<(u32, u32)> {
+pub fn cell_pixel_size() -> Option<(u32, u32)> {
     #[repr(C)]
     struct WinSize {
         rows: u16,
@@ -108,7 +108,7 @@ fn cell_pixel_size() -> Option<(u32, u32)> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn cell_pixel_size() -> Option<(u32, u32)> {
+pub fn cell_pixel_size() -> Option<(u32, u32)> {
     None
 }
 

@@ -196,7 +196,7 @@ impl Engine {
         let mut log = EngineLog::from_env();
         let size = self.terminal.size().unwrap_or((0, 0));
         log.line(format!(
-            "engine start mode={} backend={} presentation={} size={}x{} keyboard_enhanced={}",
+            "engine start mode={} backend={} presentation={} size={}x{} cell_pixels={:?} keyboard_enhanced={}",
             self.graphics.mode().as_str(),
             self.graphics.backend(),
             if self.graphics.image_presentation_enabled() {
@@ -206,6 +206,7 @@ impl Engine {
             },
             size.0,
             size.1,
+            crate::caps::cell_pixel_size(),
             self.terminal.keyboard_enhanced()
         ));
 
@@ -294,6 +295,7 @@ impl Engine {
                 canvas = canvas.without_color();
             }
             let draw_start = Instant::now();
+            let frame_start = draw_start;
             game.draw(&mut canvas, &mut self.graphics);
             if had_gpu && !self.graphics.is_gpu() {
                 had_gpu = false;
@@ -314,7 +316,7 @@ impl Engine {
             let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
 
             let frame_end = Instant::now();
-            last_draw = frame_end;
+            last_draw = frame_start;
             metrics.frames += 1;
             metrics.frame_inputs = frame_inputs;
             metrics.bytes_out = present_stats.bytes;
@@ -425,9 +427,13 @@ fn draw_debug_overlay(canvas: &mut Canvas, metrics: &EngineMetrics, graphics: &E
         graphics.mode().as_str(),
     );
     let compact = format!(
-        " DBG {:.0}fps {:.1}ms input {:.1}ms | {} {} | F3 ",
+        " DBG {:.0}fps {:.1}ms d{:.1} p{:.1} {:.0}KB {:.0}c in{:.1} | {} {} | F3 ",
         metrics.fps,
         metrics.frame_ms,
+        metrics.draw_ms,
+        metrics.present_ms,
+        metrics.bytes_out as f32 / 1024.0,
+        metrics.cells_out,
         metrics.input_latency_ms,
         backend,
         graphics.mode().as_str(),
