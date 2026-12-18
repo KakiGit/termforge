@@ -1,0 +1,137 @@
+# Termforge
+
+> **A GPU-accelerated 2D/3D shell game engine for the terminal.**
+
+[![CI](https://github.com/KakiGit/termforge/actions/workflows/ci.yml/badge.svg)](https://github.com/KakiGit/termforge/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/termforge.svg)](https://crates.io/crates/termforge)
+[![Docs.rs](https://img.shields.io/docsrs/termforge.svg)](https://docs.rs/termforge)
+[![License: MIT](https://img.shields.io/badge/license-MIT-ff9ec4.svg)](LICENSE)
+
+Termforge is the standalone engine extracted from [Hatchwick](https://github.com/KakiGit/Hatchwick). It gives terminal games one production-grade runtime and one unified renderer for both 2D pixel scenes and 3D graphics.
+
+```sh
+cargo add termforge
+```
+
+```sh
+# Interactive 3D mouse-orbit demo (drag rotate, wheel zoom, Space spin, Q quit)
+cargo run --example spin
+```
+
+## Why Termforge
+
+- **One engine start → game start.** `Engine::start()` enters the terminal, creates the single `EngineGraphics` context, and runs any `ShellGame` implementation through `Engine::run_game()`.
+- **One backend for the whole game.** GPU or CPU is chosen once at startup. On GPU, 3D meshes use an OpenGL ES shader pipeline and 2D scenes are composited as RGBA textures in the same off-screen framebuffer. Any GPU failure flips the entire session to the pure-Rust CPU fallback.
+- **One resolution switch for the whole game.** Default **HD 2×2 quadrant cells** pack 4 pixels per terminal cell; `HATCHWICK_RESOLUTION=half` switches every 2D and 3D scene to classic half-block cells (`▀`).
+- **Responsive input by design.** A dedicated input thread drains and timestamps terminal events while the main thread renders. Simulation advances between event timestamps, so quick taps are not lost and a new direction never moves retroactively. Modern terminals with the Kitty keyboard protocol get key-release events and true diagonal holds; legacy terminals use exclusive newest-direction movement.
+- **Mouse support included.** SGR mouse capture, click/drag tracking, and wheel events are decoded by the runtime.
+- **Diagnostics built in.** `EngineMetrics`, a live **`F3`** debug overlay (FPS, update/draw/present timings, input latency, backend, resolution), and `HATCHWICK_LOG=1` or `HATCHWICK_LOG=/path` timestamped logging.
+- **Zero link-time GPU dependencies.** EGL and OpenGL ES are loaded dynamically at runtime with `dlopen`; builds work on machines with no GPU libraries.
+- **Tiny dependency footprint:** only `crossterm`.
+
+## Engine in 20 lines
+
+```rust
+use std::time::Duration;
+use crossterm::event::{KeyEvent, MouseEvent};
+use termforge::{Canvas, Delta, Engine, EngineGraphics, ShellGame};
+
+struct MyGame;
+
+impl ShellGame for MyGame {
+    fn update(&mut self, delta: Delta, now: u64) {
+        let _ = (delta, now);
+    }
+
+    fn handle_key(&mut self, key: KeyEvent, now: u64) {
+        let _ = (key, now);
+    }
+
+    fn handle_mouse(&mut self, mouse: MouseEvent, width: u16, height: u16, now: u64) {
+        let _ = (mouse, width, height, now);
+    }
+
+    fn draw(&mut self, canvas: &mut Canvas, graphics: &mut EngineGraphics) {
+        // Every 2D/3D scene uses graphics.mode() and graphics.backend().
+        let _ = (canvas, graphics);
+    }
+
+    fn should_quit(&self) -> bool {
+        false
+    }
+
+    fn poll_interval(&self) -> Duration {
+        Duration::from_millis(16)
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    let mut engine = Engine::start()?;
+    engine.run_game(&mut MyGame)
+}
+```
+
+### Lower-level 3D rendering
+
+```rust
+use termforge::prelude::*;
+
+let mesh = Mesh::sphere(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0), Rgb::hex(0xFF9EC4), 24, 16);
+let camera = Camera::default();
+let mut view = Viewport::new(80, 20, PixelMode::Quadrant);
+
+view.render(&mesh, &camera, Rgb::hex(0x1B1430));
+let mut canvas = Canvas::new(80, 20);
+view.blit(&mut canvas, 0, 0);
+```
+
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| `runtime` | `Engine`, `ShellGame`, `EngineMetrics`, timestamp-integrated loop |
+| `graphics` | `EngineGraphics` / `EngineConfig`: one mode + one backend |
+| `terminal` | Raw mode, alternate screen, mouse capture, keyboard enhancement, diff presenter, `InputReader` |
+| `canvas` | `Canvas` / `Cell` terminal cell grid |
+| `display` | `PixelMode`, half-block and HD quadrant blitters, resolution switch |
+| `viewport` | Unified 2D/3D render target with GPU/CPU fallback |
+| `gpu` | Runtime-loaded EGL + OpenGL ES renderer |
+| `raster` | Pure-Rust z-buffered software rasterizer |
+| `framebuffer` | CPU RGBA framebuffer + `Rgb` |
+| `mesh` | Indexed `Mesh`, `Vertex`, procedural sphere/cube/cylinder/cone |
+| `math` | `Vec3`, `Mat4`, perspective/look-at, orbit `Camera` |
+| `caps` | Terminal capability, color, and cell-pixel probes |
+| `time` | `Delta`, `Ticker`, clock helpers |
+
+## Configuration
+
+| Environment variable | Effect |
+| --- | --- |
+| `HATCHWICK_GPU=0` | Force the CPU renderer for the whole session |
+| `HATCHWICK_RESOLUTION=half` | Use classic half-block cells for the whole session |
+| `HATCHWICK_DEBUG=1` | Start with the `F3` debug overlay visible |
+| `HATCHWICK_LOG=1` or `/path` | Write engine diagnostics log |
+
+`F3` toggles the live metrics overlay at any time.
+
+## Documentation & research
+
+See [`docs/ENGINE.md`](docs/ENGINE.md) for the architecture, input/timing design, terminal graphics research notes, implementation limits, and references. Hosted API docs are on [docs.rs/termforge](https://docs.rs/termforge).
+
+## Projects using Termforge
+
+- [Hatchwick](https://github.com/KakiGit/Hatchwick) — a cozy pixel-art terminal pet with a survivor-style Delve, Depot, and interactive 3D Studio.
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+cargo run --example spin
+```
+
+## License
+
+MIT © KakiGit

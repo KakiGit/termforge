@@ -1,0 +1,22 @@
+[package]
+name = "termforge"
+version = "0.1.0"
+edition = "2024"
+description = "A GPU-accelerated 2D/3D shell game engine for the terminal with HD block-cell rendering and timestamped input."
+license = "MIT"
+repository = "https://github.com/KakiGit/termforge"
+homepage = "https://github.com/KakiGit/termforge"
+documentation = "https://docs.rs/termforge"
+readme = "README.md"
+keywords = ["game-engine", "terminal", "tui", "3d", "gamedev"]
+categories = ["game-engines", "command-line-utilities", "graphics"]
+
+[dependencies]
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+
+[package.metadata.docs.rs]
+all-features = true
+
+[profile.release]
+lto = true
+strip = true
