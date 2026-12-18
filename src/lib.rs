@@ -96,7 +96,7 @@ pub use math::{Camera, Mat4, Vec3};
 pub use mesh::{Mesh, Vertex};
 pub use raster::{RenderStats, SoftwareRenderer};
 pub use runtime::{Engine, EngineMetrics, ShellGame};
-pub use terminal::{InputEvent, InputReader, Terminal, TimedInput};
+pub use terminal::{InputEvent, InputReader, PresentStats, Terminal, TimedInput};
 pub use time::{Delta, Ticker, seed_from_clock, unix_now};
 pub use viewport::{RenderBackend, Viewport};
 

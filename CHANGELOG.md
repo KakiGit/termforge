@@ -18,5 +18,5 @@ All notable changes to Termforge are documented here. The format follows
 - Procedural mesh primitives, math, framebuffer, terminal capability probing.
 - `EngineMetrics`, `F3` debug overlay, and `HATCHWICK_LOG` diagnostics.
 - `DirectionInput` concurrent directional holds with legacy terminal diagonal chords.
-- Compact style-cached, run-batched terminal presenter with solid-block normalization, quadrant color-orientation optimization, and synchronized updates (`DEC 2026`).
+- Compact style-cached, run-batched terminal presenter with solid-block normalization, quadrant color-orientation optimization, synchronized updates (`DEC 2026`), and `PresentStats` byte/cell metrics in `EngineMetrics` and the F3 overlay.
 - Interactive 3D mouse-orbit example (`examples/spin.rs`).

@@ -66,12 +66,14 @@ pub struct EngineMetrics {
     pub max_input_latency_ms: f32,
     pub inputs: u64,
     pub frame_inputs: usize,
+    pub bytes_out: usize,
+    pub cells_out: usize,
 }
 
 impl EngineMetrics {
     pub fn summary(&self) -> String {
         format!(
-            "frames={} fps={:.1} frame_ms={:.2} update_ms={:.2} draw_ms={:.2} present_ms={:.2} input_ms={:.2} max_input_ms={:.2} inputs={}",
+            "frames={} fps={:.1} frame_ms={:.2} update_ms={:.2} draw_ms={:.2} present_ms={:.2} input_ms={:.2} max_input_ms={:.2} inputs={} bytes_out={} cells_out={}",
             self.frames,
             self.fps,
             self.frame_ms,
@@ -80,7 +82,9 @@ impl EngineMetrics {
             self.present_ms,
             self.input_latency_ms,
             self.max_input_latency_ms,
-            self.inputs
+            self.inputs,
+            self.bytes_out,
+            self.cells_out
         )
     }
 }
@@ -287,12 +291,14 @@ impl Engine {
                 draw_debug_overlay(&mut canvas, &preview, &self.graphics);
             }
             let present_start = Instant::now();
-            self.terminal.present(canvas)?;
+            let present_stats = self.terminal.present(canvas)?;
             let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
 
             let frame_end = Instant::now();
             metrics.frames += 1;
             metrics.frame_inputs = frame_inputs;
+            metrics.bytes_out = present_stats.bytes;
+            metrics.cells_out = present_stats.cells;
             metrics.update_ms = smooth(metrics.update_ms, update_ms, 0.2);
             metrics.draw_ms = smooth(metrics.draw_ms, draw_ms, 0.2);
             metrics.present_ms = smooth(metrics.present_ms, present_ms, 0.2);
@@ -360,12 +366,14 @@ fn draw_debug_overlay(canvas: &mut Canvas, metrics: &EngineMetrics, graphics: &E
     }
     let backend = if graphics.is_gpu() { "GPU" } else { "CPU" };
     let full = format!(
-        " DBG {:.0}fps {:.1}ms | upd {:.1} draw {:.1} out {:.1} | input {:.1}ms x{} | {} {} | F3 ",
+        " DBG {:.0}fps {:.1}ms | upd {:.1} draw {:.1} out {:.1} {}KB/{}c | input {:.1}ms x{} | {} {} | F3 ",
         metrics.fps,
         metrics.frame_ms,
         metrics.update_ms,
         metrics.draw_ms,
         metrics.present_ms,
+        metrics.bytes_out as f32 / 1024.0,
+        metrics.cells_out,
         metrics.input_latency_ms,
         metrics.frame_inputs,
         backend,

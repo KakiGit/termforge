@@ -119,6 +119,14 @@ fn read_loop(tx: Sender<TimedInput>, shutdown: Arc<AtomicBool>) {
     }
 }
 
+/// Statistics for one presented frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PresentStats {
+    pub bytes: usize,
+    pub cells: usize,
+    pub runs: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct StyleState {
     fg: Color,
@@ -193,7 +201,7 @@ impl Terminal {
     /// block cells to background-only spaces, chooses the cheaper color
     /// orientation for two-color quadrant glyphs, and wraps updates in
     /// synchronized-output markers so terminals present whole frames cleanly.
-    pub fn present(&mut self, frame: Canvas) -> io::Result<()> {
+    pub fn present(&mut self, frame: Canvas) -> io::Result<PresentStats> {
         let width = frame.width().max(0) as u16;
         let height = frame.height().max(0) as u16;
         let mut output = Vec::new();
@@ -210,7 +218,16 @@ impl Terminal {
         }
 
         let mut body = Vec::new();
-        encode_diff(&self.previous, &frame, width, height, &mut style, &mut body);
+        let mut stats = PresentStats::default();
+        encode_diff(
+            &self.previous,
+            &frame,
+            width,
+            height,
+            &mut style,
+            &mut body,
+            &mut stats,
+        );
         if !body.is_empty() {
             if !opened {
                 output.extend_from_slice(b"\x1b[?2026h");
@@ -222,13 +239,14 @@ impl Terminal {
             output.extend_from_slice(b"\x1b[?2026l");
         }
         if output.is_empty() {
-            return Ok(());
+            return Ok(stats);
         }
+        stats.bytes = output.len();
         self.stdout.write_all(&output)?;
         self.stdout.flush()?;
         self.style = style;
         self.previous = frame;
-        Ok(())
+        Ok(stats)
     }
 
     /// True when the terminal accepted the Kitty keyboard enhancement protocol.
@@ -267,6 +285,7 @@ const QUADRANT_GLYPHS: [char; 16] = [
     ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
 ];
 
+#[allow(clippy::too_many_arguments)]
 fn encode_diff(
     previous: &Canvas,
     frame: &Canvas,
@@ -274,6 +293,7 @@ fn encode_diff(
     height: u16,
     style: &mut StyleState,
     out: &mut Vec<u8>,
+    stats: &mut PresentStats,
 ) {
     let old = previous.cells();
     let new = frame.cells();
@@ -293,7 +313,9 @@ fn encode_diff(
                 x += 1;
             }
             write_move(out, run_start as u16, y);
+            stats.runs += 1;
             for cell in &new[row + run_start..row + x] {
+                stats.cells += 1;
                 let (ch, fg, bg, bold) = prepare_cell(*cell, *style);
                 write_style(out, style, fg, bg, bold);
                 let mut encoded = [0u8; 4];
@@ -511,7 +533,9 @@ mod tests {
         let canvas = Canvas::new(4, 2);
         let mut style = StyleState::default();
         let mut out = Vec::new();
-        encode_diff(&canvas, &canvas, 4, 2, &mut style, &mut out);
+        let mut stats = PresentStats::default();
+        encode_diff(&canvas, &canvas, 4, 2, &mut style, &mut out, &mut stats);
         assert!(out.is_empty());
+        assert_eq!(stats.cells, 0);
     }
 }
