@@ -17,4 +17,6 @@ All notable changes to Termforge are documented here. The format follows
 - HD 2×2 quadrant-cell and classic half-block terminal blitters.
 - Procedural mesh primitives, math, framebuffer, terminal capability probing.
 - `EngineMetrics`, `F3` debug overlay, and `HATCHWICK_LOG` diagnostics.
+- `DirectionInput` concurrent directional holds with legacy terminal diagonal chords.
+- Compact style-cached, run-batched terminal presenter with solid-block normalization, quadrant color-orientation optimization, and synchronized updates (`DEC 2026`).
 - Interactive 3D mouse-orbit example (`examples/spin.rs`).

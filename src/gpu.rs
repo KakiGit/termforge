@@ -488,6 +488,7 @@ pub struct GpuRenderer {
     texture: u32,
     texture_width: i32,
     texture_height: i32,
+    readback: Vec<u8>,
     tex_pos_loc: i32,
     tex_uv_loc: i32,
     tex_sampler_loc: i32,
@@ -674,6 +675,7 @@ impl GpuRenderer {
             texture,
             texture_width: 0,
             texture_height: 0,
+            readback: Vec::new(),
             tex_pos_loc,
             tex_uv_loc,
             tex_sampler_loc,
@@ -791,8 +793,9 @@ impl GpuRenderer {
         let reallocate = self.texture_width != width || self.texture_height != height;
         self.texture_width = width;
         self.texture_height = height;
+        let mut pixels = std::mem::take(&mut self.readback);
+        pixels.resize((width * height * 4) as usize, 0);
         let api = self.api();
-        let mut pixels = vec![0u8; (width * height * 4) as usize];
         let error;
         unsafe {
             (api.bind_texture)(GL_TEXTURE_2D, self.texture);
@@ -866,9 +869,11 @@ impl GpuRenderer {
             error = (api.get_error)();
         }
         if error != 0 {
+            self.readback = pixels;
             return Err(format!("GPU 2D render failed (GL error 0x{error:x})"));
         }
         copy_flipped_rgba(&pixels, width, height, out);
+        self.readback = pixels;
         Ok(())
     }
 

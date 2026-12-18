@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossterm::cursor::{Hide, MoveTo, Show};
+use crossterm::cursor::{Hide, Show};
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event as TerminalEvent, KeyEvent,
     KeyboardEnhancementFlags, MouseEvent, PopKeyboardEnhancementFlags,
@@ -15,10 +15,8 @@ use crossterm::event::{
 };
 use crossterm::execute;
 use crossterm::queue;
-use crossterm::style::{
-    Attribute, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor,
-};
-use crossterm::terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::style::{Attribute, Color, ResetColor, SetAttribute};
+use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 
 use crate::canvas::Canvas;
 
@@ -121,6 +119,23 @@ fn read_loop(tx: Sender<TimedInput>, shutdown: Arc<AtomicBool>) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StyleState {
+    fg: Color,
+    bg: Color,
+    bold: bool,
+}
+
+impl Default for StyleState {
+    fn default() -> Self {
+        Self {
+            fg: Color::Reset,
+            bg: Color::Reset,
+            bold: false,
+        }
+    }
+}
+
 /// Owns the full-screen terminal state. Dropping it always restores the cursor,
 /// screen, and input mode, including when an error unwinds the program.
 pub struct Terminal {
@@ -129,6 +144,7 @@ pub struct Terminal {
     width: u16,
     height: u16,
     enhanced: bool,
+    style: StyleState,
 }
 
 impl Terminal {
@@ -165,57 +181,53 @@ impl Terminal {
             width: 0,
             height: 0,
             enhanced,
+            style: StyleState::default(),
         })
     }
 
-    /// Present a rendered frame, emitting only the cells that changed since
-    /// the previous frame.
+    /// Present a rendered frame, emitting only cells that changed since the
+    /// previous frame with a compact, style-cached ANSI diff.
+    ///
+    /// The encoder groups changed cells into horizontal runs, remembers the
+    /// terminal's current SGR state across cells and frames, normalizes solid
+    /// block cells to background-only spaces, chooses the cheaper color
+    /// orientation for two-color quadrant glyphs, and wraps updates in
+    /// synchronized-output markers so terminals present whole frames cleanly.
     pub fn present(&mut self, frame: Canvas) -> io::Result<()> {
         let width = frame.width().max(0) as u16;
         let height = frame.height().max(0) as u16;
+        let mut output = Vec::new();
+        let mut opened = false;
+        let mut style = self.style;
+
         if (width, height) != (self.width, self.height) {
             self.width = width;
             self.height = height;
-            queue!(self.stdout, Clear(ClearType::All))?;
+            output.extend_from_slice(b"\x1b[?2026h\x1b[0m\x1b[2J\x1b[H");
+            opened = true;
+            style = StyleState::default();
             self.previous = Canvas::new(width, height).without_color();
         }
 
-        let Self {
-            stdout,
-            previous,
-            width: _,
-            height: _,
-            enhanced: _,
-        } = self;
-        let old_cells = previous.cells();
-        let new_cells = frame.cells();
-        let row_len = usize::from(width);
-
-        for y in 0..height {
-            for x in 0..width {
-                let index = usize::from(y) * row_len + usize::from(x);
-                let cell = new_cells[index];
-                if cell == old_cells[index] {
-                    continue;
-                }
-                let attribute = if cell.bold {
-                    Attribute::Bold
-                } else {
-                    Attribute::NormalIntensity
-                };
-                queue!(
-                    stdout,
-                    MoveTo(x, y),
-                    SetForegroundColor(cell.fg),
-                    SetBackgroundColor(cell.bg),
-                    SetAttribute(attribute),
-                    Print(cell.ch)
-                )?;
+        let mut body = Vec::new();
+        encode_diff(&self.previous, &frame, width, height, &mut style, &mut body);
+        if !body.is_empty() {
+            if !opened {
+                output.extend_from_slice(b"\x1b[?2026h");
+                opened = true;
             }
+            output.extend_from_slice(&body);
         }
-        queue!(stdout, ResetColor, SetAttribute(Attribute::Reset))?;
-        stdout.flush()?;
-        *previous = frame;
+        if opened {
+            output.extend_from_slice(b"\x1b[?2026l");
+        }
+        if output.is_empty() {
+            return Ok(());
+        }
+        self.stdout.write_all(&output)?;
+        self.stdout.flush()?;
+        self.style = style;
+        self.previous = frame;
         Ok(())
     }
 
@@ -251,6 +263,176 @@ impl Drop for Terminal {
     }
 }
 
+const QUADRANT_GLYPHS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+fn encode_diff(
+    previous: &Canvas,
+    frame: &Canvas,
+    width: u16,
+    height: u16,
+    style: &mut StyleState,
+    out: &mut Vec<u8>,
+) {
+    let old = previous.cells();
+    let new = frame.cells();
+    let row_len = usize::from(width);
+    for y in 0..height {
+        let row = usize::from(y) * row_len;
+        let mut x = 0usize;
+        while x < usize::from(width) {
+            while x < usize::from(width) && new[row + x] == old[row + x] {
+                x += 1;
+            }
+            if x >= usize::from(width) {
+                break;
+            }
+            let run_start = x;
+            while x < usize::from(width) && new[row + x] != old[row + x] {
+                x += 1;
+            }
+            write_move(out, run_start as u16, y);
+            for cell in &new[row + run_start..row + x] {
+                let (ch, fg, bg, bold) = prepare_cell(*cell, *style);
+                write_style(out, style, fg, bg, bold);
+                let mut encoded = [0u8; 4];
+                out.extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
+            }
+        }
+    }
+}
+
+fn prepare_cell(cell: crate::canvas::Cell, style: StyleState) -> (char, Color, Color, bool) {
+    if cell.ch == ' ' {
+        return (' ', style.fg, cell.bg, false);
+    }
+    if cell.fg == cell.bg && is_block_glyph(cell.ch) {
+        return (' ', style.fg, cell.bg, false);
+    }
+    if let Some(mask) = quadrant_mask(cell.ch) {
+        let swapped = 15 - mask;
+        let normal_cost = u8::from(cell.fg != style.fg) + u8::from(cell.bg != style.bg);
+        let swap_cost = u8::from(cell.bg != style.fg) + u8::from(cell.fg != style.bg);
+        if swap_cost < normal_cost {
+            return (
+                QUADRANT_GLYPHS[swapped as usize],
+                cell.bg,
+                cell.fg,
+                cell.bold,
+            );
+        }
+    }
+    (cell.ch, cell.fg, cell.bg, cell.bold)
+}
+
+fn is_block_glyph(ch: char) -> bool {
+    matches!(ch, '▀' | '▄' | '█') || quadrant_mask(ch).is_some()
+}
+
+fn quadrant_mask(ch: char) -> Option<u8> {
+    QUADRANT_GLYPHS
+        .iter()
+        .position(|glyph| *glyph == ch)
+        .map(|index| index as u8)
+}
+
+fn write_move(out: &mut Vec<u8>, x: u16, y: u16) {
+    let _ = write!(out, "\x1b[{};{}H", y.saturating_add(1), x.saturating_add(1));
+}
+
+fn write_style(out: &mut Vec<u8>, style: &mut StyleState, fg: Color, bg: Color, bold: bool) {
+    let fg_changed = fg != style.fg;
+    let bg_changed = bg != style.bg;
+    let bold_changed = bold != style.bold;
+    if !fg_changed && !bg_changed && !bold_changed {
+        return;
+    }
+    out.extend_from_slice(b"\x1b[");
+    let mut first = true;
+    if bold_changed {
+        push_sgr_separator(out, &mut first);
+        out.extend_from_slice(if bold { b"1" } else { b"22" });
+        style.bold = bold;
+    }
+    if fg_changed {
+        push_sgr_separator(out, &mut first);
+        write_color(out, fg, false);
+        style.fg = fg;
+    }
+    if bg_changed {
+        push_sgr_separator(out, &mut first);
+        write_color(out, bg, true);
+        style.bg = bg;
+    }
+    out.push(b'm');
+}
+
+fn push_sgr_separator(out: &mut Vec<u8>, first: &mut bool) {
+    if !*first {
+        out.push(b';');
+    }
+    *first = false;
+}
+
+fn write_color(out: &mut Vec<u8>, color: Color, background: bool) {
+    let basic = match (color, background) {
+        (Color::Reset, false) => Some("39"),
+        (Color::Reset, true) => Some("49"),
+        (Color::Black, false) => Some("30"),
+        (Color::Black, true) => Some("40"),
+        (Color::DarkRed, false) => Some("31"),
+        (Color::DarkRed, true) => Some("41"),
+        (Color::DarkGreen, false) => Some("32"),
+        (Color::DarkGreen, true) => Some("42"),
+        (Color::DarkYellow, false) => Some("33"),
+        (Color::DarkYellow, true) => Some("43"),
+        (Color::DarkBlue, false) => Some("34"),
+        (Color::DarkBlue, true) => Some("44"),
+        (Color::DarkMagenta, false) => Some("35"),
+        (Color::DarkMagenta, true) => Some("45"),
+        (Color::DarkCyan, false) => Some("36"),
+        (Color::DarkCyan, true) => Some("46"),
+        (Color::Grey, false) => Some("37"),
+        (Color::Grey, true) => Some("47"),
+        (Color::DarkGrey, false) => Some("90"),
+        (Color::DarkGrey, true) => Some("100"),
+        (Color::Red, false) => Some("91"),
+        (Color::Red, true) => Some("101"),
+        (Color::Green, false) => Some("92"),
+        (Color::Green, true) => Some("102"),
+        (Color::Yellow, false) => Some("93"),
+        (Color::Yellow, true) => Some("103"),
+        (Color::Blue, false) => Some("94"),
+        (Color::Blue, true) => Some("104"),
+        (Color::Magenta, false) => Some("95"),
+        (Color::Magenta, true) => Some("105"),
+        (Color::Cyan, false) => Some("96"),
+        (Color::Cyan, true) => Some("106"),
+        (Color::White, false) => Some("97"),
+        (Color::White, true) => Some("107"),
+        (Color::Rgb { r, g, b }, false) => {
+            let _ = write!(out, "38;2;{r};{g};{b}");
+            None
+        }
+        (Color::Rgb { r, g, b }, true) => {
+            let _ = write!(out, "48;2;{r};{g};{b}");
+            None
+        }
+        (Color::AnsiValue(value), false) => {
+            let _ = write!(out, "38;5;{value}");
+            None
+        }
+        (Color::AnsiValue(value), true) => {
+            let _ = write!(out, "48;5;{value}");
+            None
+        }
+    };
+    if let Some(code) = basic {
+        out.extend_from_slice(code.as_bytes());
+    }
+}
+
 fn install_panic_hook() {
     PANIC_HOOK.call_once(|| {
         let previous = panic::take_hook();
@@ -268,4 +450,68 @@ fn install_panic_hook() {
             previous(info);
         }));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::Canvas;
+    use crossterm::style::Color;
+
+    fn cell(ch: char, fg: Color, bg: Color) -> crate::canvas::Cell {
+        crate::canvas::Cell {
+            ch,
+            fg,
+            bg,
+            bold: false,
+        }
+    }
+
+    #[test]
+    fn solid_block_normalizes_to_background_only_space() {
+        let red = Color::Rgb { r: 255, g: 0, b: 0 };
+        let style = StyleState::default();
+        let (ch, fg, bg, _) = prepare_cell(cell('█', red, red), style);
+        assert_eq!(ch, ' ');
+        assert_eq!(fg, style.fg);
+        assert_eq!(bg, red);
+    }
+
+    #[test]
+    fn quadrant_orientation_picks_cached_color_first() {
+        let red = Color::Rgb { r: 255, g: 0, b: 0 };
+        let blue = Color::Rgb { r: 0, g: 0, b: 255 };
+        let style = StyleState {
+            fg: blue,
+            bg: Color::Reset,
+            bold: false,
+        };
+        let (ch, fg, bg, _) = prepare_cell(cell('▀', red, blue), style);
+        // Swapped: blue becomes foreground (no change) and the glyph inverts.
+        assert_eq!(ch, '▄');
+        assert_eq!(fg, blue);
+        assert_eq!(bg, red);
+    }
+
+    #[test]
+    fn style_encoder_emits_only_changed_attributes() {
+        let mut out = Vec::new();
+        let mut style = StyleState::default();
+        let red = Color::Rgb { r: 255, g: 0, b: 0 };
+        write_style(&mut out, &mut style, red, Color::Reset, false);
+        let first_len = out.len();
+        write_style(&mut out, &mut style, red, Color::Reset, false);
+        assert_eq!(out.len(), first_len);
+        assert_eq!(style.fg, red);
+        assert!(String::from_utf8_lossy(&out).contains("38;2;255;0;0"));
+    }
+
+    #[test]
+    fn unchanged_canvas_encodes_no_output() {
+        let canvas = Canvas::new(4, 2);
+        let mut style = StyleState::default();
+        let mut out = Vec::new();
+        encode_diff(&canvas, &canvas, 4, 2, &mut style, &mut out);
+        assert!(out.is_empty());
+    }
 }

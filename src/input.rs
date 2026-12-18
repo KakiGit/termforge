@@ -226,7 +226,7 @@ impl DirectionInput {
             }
             let recent_press = hold.age <= CHORD_PRESS_WINDOW;
             let recent_repeat = hold.repeating && hold.age <= CHORD_REPEAT_WINDOW;
-            if recent_press || recent_repeat {
+            if hold.chord || recent_press || recent_repeat {
                 return Some(index);
             }
         }
@@ -309,5 +309,172 @@ mod tests {
         input.press(&key('a'), false, true);
         let (dx, dy) = input.axes(0.05, false, true);
         assert_eq!((dx, dy), (-1.0, 0.0));
+    }
+    fn key_for(name: char) -> KeyCode {
+        KeyCode::Char(name)
+    }
+
+    fn expected_pair(first: char, second: char) -> (f64, f64) {
+        let v = |ch: char| -> (f64, f64) {
+            match ch {
+                'a' => (-1.0, 0.0),
+                'd' => (1.0, 0.0),
+                'w' => (0.0, -1.0),
+                _ => (0.0, 1.0),
+            }
+        };
+        let (fx, fy) = v(first);
+        let (sx, sy) = v(second);
+        if first == second || ((fx + sx).abs() + (fy + sy).abs() == 0.0) {
+            // Same key repeats or opposites replace the old direction.
+            (sx, sy)
+        } else {
+            (fx + sx, fy + sy)
+        }
+    }
+
+    #[test]
+    fn every_two_key_combination_works_in_both_input_modes() {
+        let keys = ['a', 'd', 'w', 's'];
+        for legacy in [false, true] {
+            for first in keys {
+                for second in keys {
+                    let mut input = DirectionInput::new();
+                    input.press(&key_for(first), false, legacy);
+                    input.press(&key_for(second), false, legacy);
+                    let axes = input.axes(0.05, !legacy, true);
+                    assert_eq!(
+                        axes,
+                        expected_pair(first, second),
+                        "legacy={legacy} sequence={first}{second}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_three_key_sequence_keeps_moving() {
+        let keys = ['a', 'd', 'w', 's'];
+        for legacy in [false, true] {
+            for first in keys {
+                for second in keys {
+                    for third in keys {
+                        let mut input = DirectionInput::new();
+                        input.press(&key_for(first), false, legacy);
+                        let _ = input.axes(0.05, !legacy, true);
+                        input.press(&key_for(second), false, legacy);
+                        let _ = input.axes(0.05, !legacy, true);
+                        // Simulate a repeat of the second key before the third press.
+                        input.press(&key_for(second), false, legacy);
+                        let _ = input.axes(0.02, !legacy, true);
+                        input.press(&key_for(third), false, legacy);
+                        let axes = input.axes(0.02, !legacy, true);
+                        assert_ne!(
+                            axes,
+                            (0.0, 0.0),
+                            "stopped after legacy={legacy} sequence={first}{second}{third}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_four_key_sequence_keeps_a_movement_axis() {
+        let keys = ['a', 'd', 'w', 's'];
+        for legacy in [false, true] {
+            for first in keys {
+                for second in keys {
+                    for third in keys {
+                        for fourth in keys {
+                            let mut input = DirectionInput::new();
+                            for key in [first, second, third, fourth] {
+                                input.press(&key_for(key), false, legacy);
+                                let axes = input.axes(0.04, !legacy, true);
+                                assert_ne!(
+                                    axes,
+                                    (0.0, 0.0),
+                                    "stopped legacy={legacy} seq={first}{second}{third}{fourth}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn as_then_d_transitions_never_stop_at_any_timing() {
+        for gap_as in [0.0, 0.03, 0.1, 0.17, 0.25, 0.5, 0.8] {
+            for gap_d in [0.0, 0.03, 0.1, 0.17, 0.25, 0.5, 0.8] {
+                for repeat_s in [false, true] {
+                    let mut input = DirectionInput::new();
+                    input.press(&key('a'), false, true);
+                    let _ = input.axes(gap_as, false, true);
+                    input.press(&key('s'), false, true);
+                    let _ = input.axes(gap_d, false, true);
+                    if repeat_s {
+                        input.press(&key('s'), false, true);
+                    }
+                    input.press(&key('d'), false, true);
+                    let axes = input.axes(0.02, false, true);
+                    assert_ne!(
+                        axes,
+                        (0.0, 0.0),
+                        "stopped gap_as={gap_as} gap_d={gap_d} repeat_s={repeat_s}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_chord_quadrant_transitions_keep_both_axes() {
+        // Every clockwise/counter-clockwise diagonal transition via a third key.
+        for (first, second, third, expected) in [
+            ('a', 's', 'd', (1.0, 1.0)),
+            ('a', 's', 'w', (-1.0, -1.0)),
+            ('w', 'd', 's', (1.0, 1.0)),
+            ('w', 'd', 'a', (-1.0, -1.0)),
+            ('d', 's', 'a', (-1.0, 1.0)),
+            ('d', 'w', 's', (1.0, 1.0)),
+        ] {
+            let mut input = DirectionInput::new();
+            input.press(&key(first), false, true);
+            input.press(&key(second), false, true);
+            input.press(&key(second), false, true);
+            let _ = input.axes(0.02, false, true);
+            input.press(&key(third), false, true);
+            let axes = input.axes(0.02, false, true);
+            assert_eq!(axes, expected, "transition {first}{second}->{third}");
+        }
+    }
+
+    #[test]
+    fn randomized_legacy_event_streams_never_drop_a_fresh_press() {
+        let mut seed = 0x1234_5678_9ABC_DEF0_u64;
+        let keys = ['a', 'd', 'w', 's'];
+        for legacy in [false, true] {
+            let mut input = DirectionInput::new();
+            for step in 0..5_000 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let choice = ((seed >> 33) % 10) as usize;
+                if choice < 7 {
+                    let key = keys[((seed >> 20) % 4) as usize];
+                    input.press(&key_for(key), choice == 6, legacy);
+                    let axes = input.axes(0.02, !legacy, true);
+                    if legacy || step == 0 {
+                        assert_ne!(axes, (0.0, 0.0), "legacy={legacy} step={step} key={key}");
+                    }
+                } else {
+                    let _ = input.axes(0.02, !legacy, true);
+                }
+            }
+        }
     }
 }
