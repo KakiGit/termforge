@@ -19,6 +19,7 @@ use crossterm::style::{Attribute, Color, ResetColor, SetAttribute};
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 
 use crate::canvas::Canvas;
+use crate::kitty::{self, SceneImage};
 
 static PANIC_HOOK: Once = Once::new();
 
@@ -125,6 +126,7 @@ pub struct PresentStats {
     pub bytes: usize,
     pub cells: usize,
     pub runs: usize,
+    pub image: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +155,7 @@ pub struct Terminal {
     height: u16,
     enhanced: bool,
     style: StyleState,
+    image_active: bool,
 }
 
 impl Terminal {
@@ -190,6 +193,7 @@ impl Terminal {
             height: 0,
             enhanced,
             style: StyleState::default(),
+            image_active: false,
         })
     }
 
@@ -201,7 +205,11 @@ impl Terminal {
     /// block cells to background-only spaces, chooses the cheaper color
     /// orientation for two-color quadrant glyphs, and wraps updates in
     /// synchronized-output markers so terminals present whole frames cleanly.
-    pub fn present(&mut self, frame: Canvas) -> io::Result<PresentStats> {
+    pub fn present(
+        &mut self,
+        frame: Canvas,
+        image: Option<SceneImage>,
+    ) -> io::Result<PresentStats> {
         let width = frame.width().max(0) as u16;
         let height = frame.height().max(0) as u16;
         let mut output = Vec::new();
@@ -235,6 +243,20 @@ impl Terminal {
             }
             output.extend_from_slice(&body);
         }
+        if image.is_some() || self.image_active {
+            if !opened {
+                output.extend_from_slice(b"\x1b[?2026h");
+                opened = true;
+            }
+            if let Some(scene) = image {
+                kitty::push_scene_image(&mut output, &scene, self.image_active);
+                self.image_active = true;
+                stats.image = true;
+            } else {
+                kitty::push_delete_image(&mut output);
+                self.image_active = false;
+            }
+        }
         if opened {
             output.extend_from_slice(b"\x1b[?2026l");
         }
@@ -265,6 +287,11 @@ impl Terminal {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
+        if self.image_active {
+            let mut delete = Vec::new();
+            kitty::push_delete_image(&mut delete);
+            let _ = self.stdout.write_all(&delete);
+        }
         if self.enhanced {
             let _ = queue!(self.stdout, PopKeyboardEnhancementFlags);
         }

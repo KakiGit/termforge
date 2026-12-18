@@ -20,6 +20,9 @@ use super::terminal::{InputEvent, InputReader, Terminal, TimedInput};
 
 const ABSENCE_GAP: Duration = Duration::from_secs(5);
 const MAX_ACTIVE_STEP: Duration = Duration::from_secs(2);
+const CELL_BYTES_PER_SECOND: f32 = 1_200_000.0;
+const IMAGE_BYTES_PER_SECOND: f32 = 6_000_000.0;
+const MAX_FRAME_MS: f32 = 200.0;
 const DEBUG_BG: Color = Color::Rgb {
     r: 32,
     g: 24,
@@ -68,12 +71,13 @@ pub struct EngineMetrics {
     pub frame_inputs: usize,
     pub bytes_out: usize,
     pub cells_out: usize,
+    pub image: bool,
 }
 
 impl EngineMetrics {
     pub fn summary(&self) -> String {
         format!(
-            "frames={} fps={:.1} frame_ms={:.2} update_ms={:.2} draw_ms={:.2} present_ms={:.2} input_ms={:.2} max_input_ms={:.2} inputs={} bytes_out={} cells_out={}",
+            "frames={} fps={:.1} frame_ms={:.2} update_ms={:.2} draw_ms={:.2} present_ms={:.2} input_ms={:.2} max_input_ms={:.2} inputs={} bytes_out={} cells_out={} image={}",
             self.frames,
             self.fps,
             self.frame_ms,
@@ -84,7 +88,8 @@ impl EngineMetrics {
             self.max_input_latency_ms,
             self.inputs,
             self.bytes_out,
-            self.cells_out
+            self.cells_out,
+            self.image
         )
     }
 }
@@ -191,9 +196,14 @@ impl Engine {
         let mut log = EngineLog::from_env();
         let size = self.terminal.size().unwrap_or((0, 0));
         log.line(format!(
-            "engine start mode={} backend={} size={}x{} keyboard_enhanced={}",
+            "engine start mode={} backend={} presentation={} size={}x{} keyboard_enhanced={}",
             self.graphics.mode().as_str(),
             self.graphics.backend(),
+            if self.graphics.image_presentation_enabled() {
+                "kitty-graphics"
+            } else {
+                "cells"
+            },
             size.0,
             size.1,
             self.terminal.keyboard_enhanced()
@@ -206,18 +216,62 @@ impl Engine {
         let mut debug = env_flag("HATCHWICK_DEBUG");
         let mut had_gpu = self.graphics.is_gpu();
         let mut last_frame_end: Option<Instant> = None;
+        let mut last_draw = Instant::now();
+        let mut target_interval = Duration::ZERO;
+        let mut bytes_ema = 0.0_f32;
+        let mut last_image = false;
 
         loop {
-            while let Some(timed) = input.try_recv() {
-                pending.push_back(timed);
-            }
-            if pending.is_empty() && !game.should_quit() {
-                let wait = if metrics.work_ms > 0.0 {
-                    game.poll_interval()
-                        .saturating_sub(Duration::from_secs_f32(metrics.work_ms / 1000.0))
-                } else {
-                    Duration::ZERO
-                };
+            let next_draw = last_draw + target_interval;
+            let mut frame_inputs = 0usize;
+            let mut update_total = Duration::ZERO;
+
+            // Process input continuously while waiting for the next draw
+            // deadline, so controls stay responsive under adaptive pacing.
+            loop {
+                while let Some(timed) = input.try_recv() {
+                    pending.push_back(timed);
+                }
+                let process_start = Instant::now();
+                while let Some(timed) = pending.pop_front() {
+                    clock.advance_to(game, timed.at);
+                    if game.should_quit() {
+                        break;
+                    }
+                    let latency = Instant::now()
+                        .saturating_duration_since(timed.at)
+                        .as_secs_f32()
+                        * 1000.0;
+                    metrics.input_latency_ms = smooth(metrics.input_latency_ms, latency, 0.2);
+                    metrics.max_input_latency_ms = metrics.max_input_latency_ms.max(latency);
+                    if is_debug_toggle(&timed.event) {
+                        debug = !debug;
+                        log.line(format!(
+                            "debug overlay {}",
+                            if debug { "on" } else { "off" }
+                        ));
+                    } else {
+                        metrics.inputs += 1;
+                        frame_inputs += 1;
+                        dispatch_event(&mut self.terminal, game, timed.event)?;
+                    }
+                    if game.should_quit() {
+                        break;
+                    }
+                }
+                if game.should_quit() {
+                    break;
+                }
+                clock.advance_to(game, Instant::now());
+                update_total += process_start.elapsed();
+                if game.should_quit() {
+                    break;
+                }
+                let now = Instant::now();
+                if now >= next_draw {
+                    break;
+                }
+                let wait = next_draw.saturating_duration_since(now);
                 match input.recv_timeout(wait) {
                     Ok(timed) => pending.push_back(timed),
                     Err(RecvTimeoutError::Timeout) => {}
@@ -228,47 +282,11 @@ impl Engine {
                         ));
                     }
                 }
-                while let Some(timed) = input.try_recv() {
-                    pending.push_back(timed);
-                }
-            }
-
-            let update_start = Instant::now();
-            let mut frame_inputs = 0usize;
-            while let Some(timed) = pending.pop_front() {
-                clock.advance_to(game, timed.at);
-                if game.should_quit() {
-                    break;
-                }
-                let latency = Instant::now()
-                    .saturating_duration_since(timed.at)
-                    .as_secs_f32()
-                    * 1000.0;
-                metrics.input_latency_ms = smooth(metrics.input_latency_ms, latency, 0.2);
-                metrics.max_input_latency_ms = metrics.max_input_latency_ms.max(latency);
-                if is_debug_toggle(&timed.event) {
-                    debug = !debug;
-                    log.line(format!(
-                        "debug overlay {}",
-                        if debug { "on" } else { "off" }
-                    ));
-                } else {
-                    metrics.inputs += 1;
-                    frame_inputs += 1;
-                    dispatch_event(&mut self.terminal, game, timed.event)?;
-                }
-                if game.should_quit() {
-                    break;
-                }
             }
             if game.should_quit() {
                 break;
             }
-            clock.advance_to(game, Instant::now());
-            if game.should_quit() {
-                break;
-            }
-            let update_ms = update_start.elapsed().as_secs_f32() * 1000.0;
+            let update_ms = update_total.as_secs_f32() * 1000.0;
 
             let (width, height) = self.terminal.size()?;
             let mut canvas = Canvas::new(width, height);
@@ -291,14 +309,17 @@ impl Engine {
                 draw_debug_overlay(&mut canvas, &preview, &self.graphics);
             }
             let present_start = Instant::now();
-            let present_stats = self.terminal.present(canvas)?;
+            let image = self.graphics.take_scene_image();
+            let present_stats = self.terminal.present(canvas, image)?;
             let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
 
             let frame_end = Instant::now();
+            last_draw = frame_end;
             metrics.frames += 1;
             metrics.frame_inputs = frame_inputs;
             metrics.bytes_out = present_stats.bytes;
             metrics.cells_out = present_stats.cells;
+            metrics.image = present_stats.image;
             metrics.update_ms = smooth(metrics.update_ms, update_ms, 0.2);
             metrics.draw_ms = smooth(metrics.draw_ms, draw_ms, 0.2);
             metrics.present_ms = smooth(metrics.present_ms, present_ms, 0.2);
@@ -311,11 +332,35 @@ impl Engine {
                 }
             }
             last_frame_end = Some(frame_end);
+
+            let sample = present_stats.bytes as f32;
+            if present_stats.image != last_image {
+                bytes_ema = sample;
+                last_image = present_stats.image;
+            } else {
+                bytes_ema = smooth(bytes_ema, sample, 0.2);
+            }
+            target_interval =
+                adaptive_interval(game.poll_interval(), bytes_ema, present_stats.image);
         }
 
         log.line(format!("engine exit {}", metrics.summary()));
         Ok(())
     }
+}
+
+fn adaptive_interval(base: Duration, bytes_ema: f32, image: bool) -> Duration {
+    let base_secs = base.as_secs_f32().max(0.001);
+    let rate = if image {
+        IMAGE_BYTES_PER_SECOND
+    } else {
+        CELL_BYTES_PER_SECOND
+    };
+    let budget = (rate * base_secs).max(1.0);
+    let factor = (bytes_ema.max(0.0) / budget).max(1.0);
+    let base_ms = base_secs * 1000.0;
+    let target_ms = (base_ms * factor).clamp(base_ms, MAX_FRAME_MS);
+    Duration::from_secs_f32(target_ms / 1000.0)
 }
 
 fn smooth(current: f32, sample: f32, alpha: f32) -> f32 {
@@ -455,5 +500,17 @@ mod tests {
         let mut release = KeyEvent::new(KeyCode::F(3), crossterm::event::KeyModifiers::NONE);
         release.kind = KeyEventKind::Release;
         assert!(!is_debug_toggle(&InputEvent::Key(release)));
+    }
+    #[test]
+    fn adaptive_pacing_scales_with_output_load_and_backend() {
+        let base = Duration::from_millis(16);
+        let idle = adaptive_interval(base, 1_000.0, false);
+        assert!((idle.as_secs_f32() - base.as_secs_f32()).abs() < 1e-4);
+        let heavy_cells = adaptive_interval(base, 90_000.0, false);
+        assert!(heavy_cells > base);
+        let heavy_image = adaptive_interval(base, 90_000.0, true);
+        assert!((heavy_image.as_secs_f32() - base.as_secs_f32()).abs() < 1e-4);
+        let capped = adaptive_interval(base, 1_000_000_000.0, false);
+        assert!((capped.as_secs_f32() - 0.2).abs() < 1e-4);
     }
 }

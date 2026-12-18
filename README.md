@@ -25,10 +25,12 @@ cargo run --example spin
 - **One resolution switch for the whole game.** Default **HD 2×2 quadrant cells** pack 4 pixels per terminal cell; `HATCHWICK_RESOLUTION=half` switches every 2D and 3D scene to classic half-block cells (`▀`).
 - **Responsive input by design.** A dedicated input thread drains and timestamps terminal events while the main thread renders. Simulation advances between event timestamps, so quick taps are not lost and a new direction never moves retroactively. Modern terminals with the Kitty keyboard protocol get key-release events and fully independent holds. On legacy terminals, `DirectionInput` forms sustained diagonal chords when orthogonal keys are pressed together (auto-repeat keeps the chord alive), while sequential direction changes outside the chord window take exclusive control with no ghosted hold.
 - **Mouse support included.** SGR mouse capture, click/drag tracking, and wheel events are decoded by the runtime.
+- **Smooth Kitty graphics presentation.** Ghostty, Kitty, WezTerm, and Konsole scenes can be presented as compressed true-pixel PNG frames via the Kitty graphics protocol, with bilinear upscaling for smooth gradients and low bandwidth. Set `HATCHWICK_GRAPHICS=kitty` to force it or `HATCHWICK_GRAPHICS=cell` to disable.
 - **Fast terminal presenter.** Frames are emitted as compact row-run ANSI diffs with persistent SGR style caching across cells and frames, solid-block background normalization, quadrant color-orientation selection, and synchronized-output markers (`DEC 2026`). This cuts full-scene scrolling output dramatically compared with per-cell cursor/color updates.
+- **Adaptive cell pacing.** When only cell output is available, the runtime uses `PresentStats` byte/cell load to pace frames so input stays responsive and terminal output never builds an unbounded lag queue.
 - **Diagnostics built in.** `EngineMetrics`, `PresentStats` (bytes, cells, runs per frame), a live **`F3`** debug overlay (FPS, update/draw/present timings, output KB/cells, input latency, backend, resolution), and `HATCHWICK_LOG=1` or `HATCHWICK_LOG=/path` timestamped logging.
 - **Zero link-time GPU dependencies.** EGL and OpenGL ES are loaded dynamically at runtime with `dlopen`; builds work on machines with no GPU libraries.
-- **Tiny dependency footprint:** only `crossterm`.
+- **Tiny dependency footprint:** `crossterm` + pure-Rust `miniz_oxide` for PNG compression.
 
 ## Engine in 20 lines
 
@@ -103,6 +105,7 @@ view.blit(&mut canvas, 0, 0);
 | `mesh` | Indexed `Mesh`, `Vertex`, procedural sphere/cube/cylinder/cone |
 | `math` | `Vec3`, `Mat4`, perspective/look-at, orbit `Camera` |
 | `caps` | Terminal capability, color, and cell-pixel probes |
+| `kitty` | Kitty graphics protocol PNG scene presentation with tmux passthrough |
 | `time` | `Delta`, `Ticker`, clock helpers |
 
 ## Configuration
@@ -111,6 +114,7 @@ view.blit(&mut canvas, 0, 0);
 | --- | --- |
 | `HATCHWICK_GPU=0` | Force the CPU renderer for the whole session |
 | `HATCHWICK_RESOLUTION=half` | Use classic half-block cells for the whole session |
+| `HATCHWICK_GRAPHICS=auto\|kitty\|cell` | Select Kitty graphics presentation or force cell output |
 | `HATCHWICK_DEBUG=1` | Start with the `F3` debug overlay visible |
 | `HATCHWICK_LOG=1` or `/path` | Write engine diagnostics log |
 

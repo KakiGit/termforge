@@ -67,6 +67,15 @@ impl Framebuffer {
         self.pixels.fill(background);
     }
 
+    /// Copy the framebuffer to top-down RGBA8 bytes.
+    pub fn to_rgba(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pixels.len() * 4);
+        for pixel in &self.pixels {
+            out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, 255]);
+        }
+        out
+    }
+
     /// Replace the framebuffer with top-down RGBA8 pixels.
     pub fn write_rgba(&mut self, rgba: &[u8]) {
         if rgba.len() != self.pixels.len() * 4 {

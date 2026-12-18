@@ -8,6 +8,7 @@ use crate::canvas::Canvas;
 use super::caps::gpu_disabled_by_env;
 use super::display::PixelMode;
 use super::framebuffer::Rgb;
+use super::kitty::{self, SceneImage};
 use super::math::Camera;
 use super::mesh::Mesh;
 use super::raster::RenderStats;
@@ -40,6 +41,8 @@ impl EngineConfig {
 pub struct EngineGraphics {
     viewport: Viewport,
     mode: PixelMode,
+    image_presentation: bool,
+    pending_image: Option<SceneImage>,
 }
 
 impl fmt::Debug for EngineGraphics {
@@ -64,6 +67,8 @@ impl EngineGraphics {
         Self {
             viewport,
             mode: config.mode,
+            image_presentation: kitty::available_from_env(),
+            pending_image: None,
         }
     }
 
@@ -72,7 +77,16 @@ impl EngineGraphics {
         Self {
             viewport: Viewport::new_software(1, 1, mode),
             mode,
+            image_presentation: false,
+            pending_image: None,
         }
+    }
+
+    #[cfg(test)]
+    fn headless_image(mode: PixelMode) -> Self {
+        let mut graphics = Self::headless(mode);
+        graphics.image_presentation = true;
+        graphics
     }
 
     pub fn mode(&self) -> PixelMode {
@@ -97,6 +111,7 @@ impl EngineGraphics {
 
     /// Render a 2D pixel surface (RGBA8, top row first) for a cell rectangle.
     pub fn render_2d(&mut self, cells_width: i32, cells_height: i32, rgba: &[u8]) -> RenderStats {
+        self.pending_image = None;
         self.viewport.resize(cells_width, cells_height, self.mode);
         self.viewport.render_2d_rgba(rgba)
     }
@@ -110,6 +125,7 @@ impl EngineGraphics {
         camera: &Camera,
         background: Rgb,
     ) -> RenderStats {
+        self.pending_image = None;
         self.viewport.resize(cells_width, cells_height, self.mode);
         self.viewport.render(mesh, camera, background)
     }
@@ -118,6 +134,35 @@ impl EngineGraphics {
     /// resolution mode.
     pub fn blit(&self, canvas: &mut Canvas, ox: i32, oy: i32) {
         self.viewport.blit(canvas, ox, oy);
+    }
+
+    /// Present the last rendered scene as a true pixel image when the engine
+    /// selected Kitty graphics presentation, otherwise fall back to cells.
+    pub fn blit_scene_image(&mut self, canvas: &mut Canvas, ox: i32, oy: i32) {
+        if !self.image_presentation {
+            self.blit(canvas, ox, oy);
+            return;
+        }
+        let framebuffer = self.viewport.framebuffer();
+        let image = SceneImage {
+            x: ox,
+            y: oy,
+            cols: self.viewport.width(),
+            rows: self.viewport.height(),
+            width: framebuffer.width(),
+            height: framebuffer.height(),
+            rgba: framebuffer.to_rgba(),
+        };
+        self.pending_image = Some(image);
+    }
+
+    /// Take the image queued by the most recent `blit_scene_image` call.
+    pub fn take_scene_image(&mut self) -> Option<SceneImage> {
+        self.pending_image.take()
+    }
+
+    pub fn image_presentation_enabled(&self) -> bool {
+        self.image_presentation
     }
 }
 
@@ -137,5 +182,32 @@ mod tests {
         let rgba = vec![255u8; 20 * 10 * 4];
         let stats = graphics.render_2d(10, 5, &rgba);
         assert_eq!(stats.filled_pixels, 200);
+    }
+
+    #[test]
+    fn scene_image_presentation_captures_framebuffer_and_falls_back_to_cells() {
+        let mut graphics = EngineGraphics::headless_image(PixelMode::Quadrant);
+        let rgba = vec![200u8; 20 * 10 * 4];
+        graphics.render_2d(10, 5, &rgba);
+        let mut canvas = Canvas::new(10, 5);
+        graphics.blit_scene_image(&mut canvas, 2, 3);
+        let image = graphics.take_scene_image().expect("scene image queued");
+        assert_eq!((image.x, image.y), (2, 3));
+        assert_eq!((image.cols, image.rows), (10, 5));
+        assert_eq!((image.width, image.height), (20, 10));
+        assert_eq!(image.rgba.len(), 20 * 10 * 4);
+
+        // Regular cell blit clears any pending image frame.
+        graphics.render_2d(10, 5, &rgba);
+        graphics.blit(&mut canvas, 0, 0);
+        assert!(graphics.take_scene_image().is_none());
+
+        // Cell-only contexts paint cells directly.
+        let mut cell_graphics = EngineGraphics::headless(PixelMode::Quadrant);
+        cell_graphics.render_2d(2, 2, &[255u8; 4 * 4 * 4]);
+        let mut cell_canvas = Canvas::new(2, 2);
+        cell_graphics.blit_scene_image(&mut cell_canvas, 0, 0);
+        assert!(cell_graphics.take_scene_image().is_none());
+        assert!(cell_canvas.cells().iter().any(|cell| cell.ch == '█'));
     }
 }

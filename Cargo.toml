@@ -13,6 +13,7 @@ categories = ["game-engines", "command-line-utilities", "graphics"]
 
 [dependencies]
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+miniz_oxide = "0.8"
 
 [package.metadata.docs.rs]
 all-features = true
