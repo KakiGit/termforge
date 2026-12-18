@@ -23,7 +23,7 @@ cargo run --example spin
 - **One engine start → game start.** `Engine::start()` enters the terminal, creates the single `EngineGraphics` context, and runs any `ShellGame` implementation through `Engine::run_game()`.
 - **One backend for the whole game.** GPU or CPU is chosen once at startup. On GPU, 3D meshes use an OpenGL ES shader pipeline and 2D scenes are composited as RGBA textures in the same off-screen framebuffer. Any GPU failure flips the entire session to the pure-Rust CPU fallback.
 - **One resolution switch for the whole game.** Default **HD 2×2 quadrant cells** pack 4 pixels per terminal cell; `HATCHWICK_RESOLUTION=half` switches every 2D and 3D scene to classic half-block cells (`▀`).
-- **Responsive input by design.** A dedicated input thread drains and timestamps terminal events while the main thread renders. Simulation advances between event timestamps, so quick taps are not lost and a new direction never moves retroactively. Modern terminals with the Kitty keyboard protocol get key-release events and true diagonal holds; legacy terminals use exclusive newest-direction movement.
+- **Responsive input by design.** A dedicated input thread drains and timestamps terminal events while the main thread renders. Simulation advances between event timestamps, so quick taps are not lost and a new direction never moves retroactively. Modern terminals with the Kitty keyboard protocol get key-release events and fully independent holds. On legacy terminals, `DirectionInput` forms sustained diagonal chords when orthogonal keys are pressed together (auto-repeat keeps the chord alive), while sequential direction changes outside the chord window take exclusive control with no ghosted hold.
 - **Mouse support included.** SGR mouse capture, click/drag tracking, and wheel events are decoded by the runtime.
 - **Diagnostics built in.** `EngineMetrics`, a live **`F3`** debug overlay (FPS, update/draw/present timings, input latency, backend, resolution), and `HATCHWICK_LOG=1` or `HATCHWICK_LOG=/path` timestamped logging.
 - **Zero link-time GPU dependencies.** EGL and OpenGL ES are loaded dynamically at runtime with `dlopen`; builds work on machines with no GPU libraries.
@@ -92,6 +92,7 @@ view.blit(&mut canvas, 0, 0);
 | `runtime` | `Engine`, `ShellGame`, `EngineMetrics`, timestamp-integrated loop |
 | `graphics` | `EngineGraphics` / `EngineConfig`: one mode + one backend |
 | `terminal` | Raw mode, alternate screen, mouse capture, keyboard enhancement, diff presenter, `InputReader` |
+| `input` | `DirectionInput` / `Direction`: concurrent directional holds, legacy chord handling, key mapping |
 | `canvas` | `Canvas` / `Cell` terminal cell grid |
 | `display` | `PixelMode`, half-block and HD quadrant blitters, resolution switch |
 | `viewport` | Unified 2D/3D render target with GPU/CPU fallback |

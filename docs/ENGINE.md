@@ -16,6 +16,7 @@ cargo run --example spin
 | `runtime` | `Engine` start, game loop, input/timing, and the `ShellGame` trait |
 | `graphics` | `EngineGraphics` and `EngineConfig`: one resolution mode and one backend shared by the whole game |
 | `terminal` | Raw mode, alternate screen, mouse capture, keyboard enhancement, cell diff presenter |
+| `input` | `DirectionInput`: concurrent directional holds, legacy chord handling, key mapping |
 | `math` | `Vec3`, column-major `Mat4`, perspective/look-at, orbit `Camera` |
 | `mesh` | `Vertex` + indexed `Mesh` and procedural sphere, cube, cylinder, and cone primitives |
 | `framebuffer` | CPU RGBA `Framebuffer` and `Rgb` color helpers |
@@ -40,7 +41,7 @@ Responsive controls are an engine concern, not a game concern:
 
 - **Dedicated input thread** (`terminal::InputReader`): terminal events are read continuously while the main thread updates, renders, or writes to stdout. Each event is stamped with `Instant::now()` at the moment it is read, so the input queue never backs up behind a slow frame.
 - **Event-integrated simulation** (`runtime::LoopClock`): the loop advances simulation time up to each event's timestamp *before* applying it, then advances to the next event. A tap that is pressed and released while a frame is rendering still gets its exact held duration; a new direction never retroactively moves the player for time before the key was pressed. Wall-clock gaps over 5 seconds still become away time.
-- **Independent held directions**: movement holds track each direction separately. Terminals supporting the Kitty keyboard protocol report key releases, so orthogonal holds give true diagonals. On legacy terminals without key-up events, a fresh direction takes exclusive control immediately (no ghosted old direction, no half-speed diagonal); click-to-move in the Delve provides an alternative precise input path there.
+- **Concurrent directional input** (`input::DirectionInput`): terminals supporting the Kitty keyboard protocol report key releases, so directional holds are fully independent and diagonals are exact. On legacy terminals without key-up events, near-simultaneous orthogonal keys form a chord: auto-repeat of either key refreshes the whole chord for a sustained diagonal, and once repeats stop the chord expires promptly. A new direction pressed outside the chord window takes exclusive control immediately, so switching direction leaves no ghosted orthogonal hold. Games can still add click-to-move on top (Hatchwick does this in the Delve).
 - **Live metrics** (`EngineMetrics`): frame FPS and interval, update/draw/present milliseconds, input latency (EMA and session max), event counts, backend, and resolution. Press **`F3`** (or start with `HATCHWICK_DEBUG=1`) to show the overlay on the bottom row; `Engine::graphics()` exposes the same backend/mode info to games.
 - **Optional diagnostics log**: `HATCHWICK_LOG=1` writes `hatchwick-engine.log`; `HATCHWICK_LOG=/path` writes to a specific file. Startup logs include terminal size, keyboard-enhancement state, mode, and backend; backend fallbacks are logged with the reason; exit logs the final metrics summary.
 

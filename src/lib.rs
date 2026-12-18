@@ -76,6 +76,7 @@ pub mod display;
 pub mod framebuffer;
 pub mod gpu;
 pub mod graphics;
+pub mod input;
 pub mod math;
 pub mod mesh;
 pub mod raster;
@@ -90,6 +91,7 @@ pub use display::{PixelMode, blit};
 pub use framebuffer::{Framebuffer, Rgb};
 pub use gpu::GpuRenderer;
 pub use graphics::{EngineConfig, EngineGraphics};
+pub use input::{Direction, DirectionInput};
 pub use math::{Camera, Mat4, Vec3};
 pub use mesh::{Mesh, Vertex};
 pub use raster::{RenderStats, SoftwareRenderer};
@@ -101,7 +103,8 @@ pub use viewport::{RenderBackend, Viewport};
 /// Common imports for shell games built on Termforge.
 pub mod prelude {
     pub use super::{
-        Camera, Canvas, Cell, Delta, Engine, EngineConfig, EngineGraphics, Framebuffer, Mat4, Mesh,
-        PixelMode, RenderBackend, Rgb, ShellGame, SoftwareRenderer, Vec3, Viewport,
+        Camera, Canvas, Cell, Delta, Direction, DirectionInput, Engine, EngineConfig,
+        EngineGraphics, Framebuffer, Mat4, Mesh, PixelMode, RenderBackend, Rgb, ShellGame,
+        SoftwareRenderer, Vec3, Viewport,
     };
 }
