@@ -14,12 +14,12 @@
 //!   the same GPU framebuffer.
 //! - **One resolution switch:** [`PixelMode::Quadrant`] (default HD 2×2 cells,
 //!   4 pixels per terminal cell) or [`PixelMode::HalfBlock`] (classic `▀`
-//!   cells), selectable globally with `HATCHWICK_RESOLUTION=half`.
+//!   cells), selectable globally with `TERMFORGE_RESOLUTION=half`.
 //! - **Event-integrated input:** a dedicated input thread timestamps every
 //!   key/mouse event and the loop integrates simulation time between events, so
 //!   taps are never lost and new directions never move retroactively.
 //! - **Diagnostics:** [`EngineMetrics`], a live `F3` debug overlay
-//!   (`HATCHWICK_DEBUG=1`), and `HATCHWICK_LOG=1|<PATH>` startup/fallback/exit
+//!   (`TERMFORGE_DEBUG=1`), and `TERMFORGE_LOG=1|<PATH>` startup/fallback/exit
 //!   logging.
 //! - **3D math and mesh primitives:** [`Vec3`], [`Mat4`], [`Camera`], [`Mesh`],
 //!   [`GpuRenderer`], [`SoftwareRenderer`], and [`Viewport`].
@@ -73,6 +73,7 @@
 pub mod canvas;
 pub mod caps;
 pub mod display;
+mod env;
 pub mod framebuffer;
 pub mod gpu;
 pub mod graphics;
@@ -93,7 +94,7 @@ pub use framebuffer::{Framebuffer, Rgb};
 pub use gpu::GpuRenderer;
 pub use graphics::{EngineConfig, EngineGraphics};
 pub use input::{Direction, DirectionInput};
-pub use kitty::SceneImage;
+pub use kitty::{SceneFrame, SceneImage};
 pub use math::{Camera, Mat4, Vec3};
 pub use mesh::{Mesh, Vertex};
 pub use raster::{RenderStats, SoftwareRenderer};

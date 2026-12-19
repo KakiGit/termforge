@@ -117,10 +117,10 @@ pub fn colors_enabled() -> bool {
     env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
-/// Force the CPU renderer when `HATCHWICK_GPU=0|off|false|cpu`.
+/// Force the CPU renderer when `TERMFORGE_GPU=0|off|false|cpu`.
 pub fn gpu_disabled_by_env() -> bool {
     matches!(
-        env::var("HATCHWICK_GPU")
+        crate::env::string("TERMFORGE_GPU", "HATCHWICK_GPU")
             .unwrap_or_default()
             .to_ascii_lowercase()
             .as_str(),

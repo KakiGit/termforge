@@ -7,7 +7,7 @@
 [![Docs.rs](https://img.shields.io/docsrs/termforge.svg)](https://docs.rs/termforge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-ff9ec4.svg)](LICENSE)
 
-Termforge is the standalone engine extracted from [Hatchwick](https://github.com/KakiGit/Hatchwick). It gives terminal games one production-grade runtime and one unified renderer for both 2D pixel scenes and 3D graphics.
+Termforge is the standalone engine extracted from [Termagotchi](https://github.com/KakiGit/Termagotchi). It gives terminal games one production-grade runtime and one unified renderer for both 2D pixel scenes and 3D graphics.
 
 ```sh
 cargo add termforge
@@ -22,13 +22,13 @@ cargo run --example spin
 
 - **One engine start → game start.** `Engine::start()` enters the terminal, creates the single `EngineGraphics` context, and runs any `ShellGame` implementation through `Engine::run_game()`.
 - **One backend for the whole game.** GPU or CPU is chosen once at startup. On GPU, 3D meshes use an OpenGL ES shader pipeline and 2D scenes are composited as RGBA textures in the same off-screen framebuffer. Any GPU failure flips the entire session to the pure-Rust CPU fallback.
-- **One resolution switch for the whole game.** Default **HD 2×2 quadrant cells** pack 4 pixels per terminal cell; `HATCHWICK_RESOLUTION=half` switches every 2D and 3D scene to classic half-block cells (`▀`).
+- **One resolution switch for the whole game.** Default **HD 2×2 quadrant cells** pack 4 pixels per terminal cell; `TERMFORGE_RESOLUTION=half` switches every 2D and 3D scene to classic half-block cells (`▀`).
 - **Responsive input by design.** A dedicated input thread drains and timestamps terminal events while the main thread renders. Simulation advances between event timestamps, so quick taps are not lost and a new direction never moves retroactively. Modern terminals with the Kitty keyboard protocol get key-release events and fully independent holds. On legacy terminals, `DirectionInput` forms sustained diagonal chords when orthogonal keys are pressed together (auto-repeat keeps the chord alive), while sequential direction changes outside the chord window take exclusive control with no ghosted hold.
 - **Mouse support included.** SGR mouse capture, click/drag tracking, and wheel events are decoded by the runtime.
-- **Smooth Kitty graphics presentation.** Ghostty, Kitty, WezTerm, and Konsole scenes can be presented as compressed true-pixel PNG frames via the Kitty graphics protocol, with exact true-color pixels and low bandwidth. Set `HATCHWICK_GRAPHICS=kitty` to force it or `HATCHWICK_GRAPHICS=cell` to disable.
+- **State-of-the-art Kitty graphics presentation.** Scenes are sent as compressed PNG frames with Up-filtered RGB/RGBA scanlines, table-driven CRC32, and zero-copy layer dispatch. In Ghostty/Kitty the engine stacks a small smooth-scaled background image under a crisp native-resolution transparent foreground, keeping 60 fps at extreme zoom-out with very low bandwidth; other Kitty terminals use the single-image path. Set `TERMFORGE_GRAPHICS=kitty` to force it or `TERMFORGE_GRAPHICS=cell` to disable.
 - **Fast terminal presenter.** Frames are emitted as compact row-run ANSI diffs with persistent SGR style caching across cells and frames, solid-block background normalization, quadrant color-orientation selection, and synchronized-output markers (`DEC 2026`). This cuts full-scene scrolling output dramatically compared with per-cell cursor/color updates.
 - **Adaptive cell pacing.** When only cell output is available, the runtime uses `PresentStats` byte/cell load to pace frames so input stays responsive and terminal output never builds an unbounded lag queue.
-- **Diagnostics built in.** `EngineMetrics`, `PresentStats` (bytes, cells, runs per frame), a live **`F3`** debug overlay (FPS, update/draw/present timings, output KB/cells, input latency, backend, resolution), and `HATCHWICK_LOG=1` or `HATCHWICK_LOG=/path` timestamped logging.
+- **Diagnostics built in.** `EngineMetrics`, `PresentStats` (bytes, cells, runs per frame), a live **`F3`** debug overlay (FPS, update/draw/present timings, output KB/cells, input latency, backend, resolution), and `TERMFORGE_LOG=1` or `TERMFORGE_LOG=/path` timestamped logging.
 - **Zero link-time GPU dependencies.** EGL and OpenGL ES are loaded dynamically at runtime with `dlopen`; builds work on machines with no GPU libraries.
 - **Tiny dependency footprint:** `crossterm` + pure-Rust `miniz_oxide` for PNG compression.
 
@@ -112,11 +112,13 @@ view.blit(&mut canvas, 0, 0);
 
 | Environment variable | Effect |
 | --- | --- |
-| `HATCHWICK_GPU=0` | Force the CPU renderer for the whole session |
-| `HATCHWICK_RESOLUTION=half` | Use classic half-block cells for the whole session |
-| `HATCHWICK_GRAPHICS=auto\|kitty\|cell` | Select Kitty graphics presentation or force cell output |
-| `HATCHWICK_DEBUG=1` | Start with the `F3` debug overlay visible |
-| `HATCHWICK_LOG=1` or `/path` | Write engine diagnostics log |
+| `TERMFORGE_GPU=0` | Force the CPU renderer for the whole session |
+| `TERMFORGE_RESOLUTION=half` | Use classic half-block cells for the whole session |
+| `TERMFORGE_GRAPHICS=auto\|kitty\|cell` | Select Kitty graphics presentation or force cell output |
+| `TERMFORGE_DEBUG=1` | Start with the `F3` debug overlay visible |
+| `TERMFORGE_LOG=1` or `/path` | Write engine diagnostics log |
+
+Legacy `HATCHWICK_*` names are still accepted when the matching `TERMFORGE_*` variable is unset.
 
 `F3` toggles the live metrics overlay at any time.
 
@@ -126,7 +128,8 @@ See [`docs/ENGINE.md`](docs/ENGINE.md) for the architecture, input/timing design
 
 ## Projects using Termforge
 
-- [Hatchwick](https://github.com/KakiGit/Hatchwick) — a cozy pixel-art terminal pet with a survivor-style Delve, Depot, and interactive 3D Studio.
+- [Termagotchi](https://github.com/KakiGit/Termagotchi) — a cozy pixel-art terminal pet with a 3D Studio.
+- [Termpire](https://github.com/KakiGit/Termpire) — a bullet-heaven survivor game with procedurally generated gear and a 4×3 Depot.
 
 ## Development
 

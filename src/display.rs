@@ -42,9 +42,9 @@ impl PixelMode {
     }
 
     /// Whole-game resolution switch, read once by the engine at startup.
-    /// Defaults to HD quadrant cells; `HATCHWICK_RESOLUTION=half` opts out.
+    /// Defaults to HD quadrant cells; `TERMFORGE_RESOLUTION=half` opts out.
     pub fn from_env() -> Self {
-        let value = std::env::var("HATCHWICK_RESOLUTION")
+        let value = crate::env::string("TERMFORGE_RESOLUTION", "HATCHWICK_RESOLUTION")
             .unwrap_or_default()
             .to_ascii_lowercase();
         match value.as_str() {
@@ -111,49 +111,41 @@ fn best_partition(pixels: [Rgb; 4]) -> (u8, Rgb, Rgb) {
     if pixels.windows(2).all(|pair| pair[0] == pair[1]) {
         return (15, pixels[0], pixels[0]);
     }
+    // Only use colors that actually exist in the 2x2 block. Averaging a
+    // cluster invents muddy in-between colors that read as semi-transparent
+    // artifacts around crisp pixel art.
     let mut best = (15, pixels[0], pixels[0]);
-    let mut best_error = f32::INFINITY;
-    for mask in 1u8..15 {
-        let mut fg_sum = (0i32, 0i32, 0i32);
-        let mut bg_sum = (0i32, 0i32, 0i32);
-        let mut fg_count = 0i32;
-        let mut bg_count = 0i32;
-        for (index, pixel) in pixels.iter().enumerate() {
-            if mask & (1 << index) != 0 {
-                fg_sum.0 += i32::from(pixel.r);
-                fg_sum.1 += i32::from(pixel.g);
-                fg_sum.2 += i32::from(pixel.b);
-                fg_count += 1;
-            } else {
-                bg_sum.0 += i32::from(pixel.r);
-                bg_sum.1 += i32::from(pixel.g);
-                bg_sum.2 += i32::from(pixel.b);
-                bg_count += 1;
+    let mut best_error = i32::MAX;
+    for (fg_index, &fg) in pixels.iter().enumerate() {
+        for (bg_index, &bg) in pixels.iter().enumerate() {
+            if fg_index == bg_index || fg == bg {
+                continue;
             }
-        }
-        let fg = Rgb::new(
-            (fg_sum.0 / fg_count) as u8,
-            (fg_sum.1 / fg_count) as u8,
-            (fg_sum.2 / fg_count) as u8,
-        );
-        let bg = Rgb::new(
-            (bg_sum.0 / bg_count) as u8,
-            (bg_sum.1 / bg_count) as u8,
-            (bg_sum.2 / bg_count) as u8,
-        );
-        let mut error = 0i32;
-        for (index, pixel) in pixels.iter().enumerate() {
-            let target = if mask & (1 << index) != 0 { fg } else { bg };
-            error += channel_error(*pixel, target);
-        }
-        if (error as f32) < best_error {
-            best_error = error as f32;
-            best = (mask, fg, bg);
+            let mut mask = 0u8;
+            let mut error = 0i32;
+            for (index, &pixel) in pixels.iter().enumerate() {
+                let fg_error = channel_error(pixel, fg);
+                let bg_error = channel_error(pixel, bg);
+                if fg_error <= bg_error {
+                    mask |= 1 << index;
+                    error += fg_error;
+                } else {
+                    error += bg_error;
+                }
+            }
+            if error >= best_error {
+                continue;
+            }
+            best_error = error;
+            best = match mask {
+                0 => (15, bg, bg),
+                15 => (15, fg, fg),
+                _ => (mask, fg, bg),
+            };
         }
     }
     best
 }
-
 fn channel_error(a: Rgb, b: Rgb) -> i32 {
     let dr = i32::from(a.r) - i32::from(b.r);
     let dg = i32::from(a.g) - i32::from(b.g);
@@ -185,6 +177,28 @@ mod tests {
         let cell = canvas.get(0, 0).unwrap();
         assert_ne!(cell.ch, ' ');
         assert!(matches!(cell.fg, Color::Rgb { .. }));
+    }
+
+    #[test]
+    fn quadrant_partition_uses_actual_source_colors() {
+        let pixels = [
+            Rgb::new(255, 0, 0),
+            Rgb::new(0, 255, 0),
+            Rgb::new(0, 0, 255),
+            Rgb::new(255, 255, 255),
+        ];
+        let (_, fg, bg) = best_partition(pixels);
+        assert!(pixels.contains(&fg));
+        assert!(pixels.contains(&bg));
+        let two = [
+            Rgb::new(10, 20, 30),
+            Rgb::new(200, 100, 50),
+            Rgb::new(10, 20, 30),
+            Rgb::new(200, 100, 50),
+        ];
+        let (_, fg, bg) = best_partition(two);
+        assert!(two.contains(&fg));
+        assert!(two.contains(&bg));
     }
 
     #[test]

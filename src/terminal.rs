@@ -19,7 +19,7 @@ use crossterm::style::{Attribute, Color, ResetColor, SetAttribute};
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 
 use crate::canvas::Canvas;
-use crate::kitty::{self, SceneImage};
+use crate::kitty::{self, SceneFrame};
 
 static PANIC_HOOK: Once = Once::new();
 
@@ -55,7 +55,7 @@ impl InputReader {
         let shutdown = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&shutdown);
         thread::Builder::new()
-            .name("hatchwick-input".to_string())
+            .name("termforge-input".to_string())
             .spawn(move || read_loop(tx, stop))
             .ok();
         Self { rx, shutdown }
@@ -208,7 +208,7 @@ impl Terminal {
     pub fn present(
         &mut self,
         frame: Canvas,
-        image: Option<SceneImage>,
+        image: Option<SceneFrame>,
     ) -> io::Result<PresentStats> {
         let width = frame.width().max(0) as u16;
         let height = frame.height().max(0) as u16;
@@ -249,7 +249,7 @@ impl Terminal {
                 opened = true;
             }
             if let Some(scene) = image {
-                kitty::push_scene_image(&mut output, &scene, self.image_active);
+                kitty::push_scene_frame(&mut output, &scene, self.image_active);
                 self.image_active = true;
                 stats.image = true;
             } else {
@@ -380,10 +380,25 @@ fn is_block_glyph(ch: char) -> bool {
 }
 
 fn quadrant_mask(ch: char) -> Option<u8> {
-    QUADRANT_GLYPHS
-        .iter()
-        .position(|glyph| *glyph == ch)
-        .map(|index| index as u8)
+    match ch {
+        ' ' => Some(0),
+        '▘' => Some(1),
+        '▝' => Some(2),
+        '▀' => Some(3),
+        '▖' => Some(4),
+        '▌' => Some(5),
+        '▞' => Some(6),
+        '▛' => Some(7),
+        '▗' => Some(8),
+        '▚' => Some(9),
+        '▐' => Some(10),
+        '▜' => Some(11),
+        '▄' => Some(12),
+        '▙' => Some(13),
+        '▟' => Some(14),
+        '█' => Some(15),
+        _ => None,
+    }
 }
 
 fn write_move(out: &mut Vec<u8>, x: u16, y: u16) {

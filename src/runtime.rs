@@ -2,7 +2,6 @@
 //! an event-integrated game loop. Games implement [`ShellGame`] and run on top.
 
 use std::collections::VecDeque;
-use std::env;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::sync::mpsc::RecvTimeoutError;
@@ -94,26 +93,25 @@ impl EngineMetrics {
     }
 }
 
-/// Optional diagnostics log enabled with `HATCHWICK_LOG=1` (writes
-/// `hatchwick-engine.log`) or `HATCHWICK_LOG=/path/to/file.log`.
+/// Optional diagnostics log enabled with `TERMFORGE_LOG=1` (writes
+/// `termforge-engine.log`) or `TERMFORGE_LOG=/path/to/file.log`.
 struct EngineLog {
     file: Option<File>,
 }
 
 impl EngineLog {
     fn from_env() -> Self {
-        let Some(value) = env::var_os("HATCHWICK_LOG") else {
+        let Some(value) = crate::env::string("TERMFORGE_LOG", "HATCHWICK_LOG") else {
             return Self { file: None };
         };
-        let value = value.to_string_lossy();
         let lower = value.to_ascii_lowercase();
         if lower.is_empty() || matches!(lower.as_str(), "0" | "off" | "false" | "no") {
             return Self { file: None };
         }
         let path = if matches!(lower.as_str(), "1" | "on" | "true" | "yes") {
-            "hatchwick-engine.log".to_string()
+            "termforge-engine.log".to_string()
         } else {
-            value.to_string()
+            value
         };
         let file = OpenOptions::new().create(true).append(true).open(path).ok();
         Self { file }
@@ -214,7 +212,7 @@ impl Engine {
         let mut pending: VecDeque<TimedInput> = VecDeque::new();
         let mut clock = LoopClock::new();
         let mut metrics = EngineMetrics::default();
-        let mut debug = env_flag("HATCHWICK_DEBUG");
+        let mut debug = env_flag("TERMFORGE_DEBUG", "HATCHWICK_DEBUG");
         let mut had_gpu = self.graphics.is_gpu();
         let mut last_frame_end: Option<Instant> = None;
         let mut last_draw = Instant::now();
@@ -311,8 +309,8 @@ impl Engine {
                 draw_debug_overlay(&mut canvas, &preview, &self.graphics);
             }
             let present_start = Instant::now();
-            let image = self.graphics.take_scene_image();
-            let present_stats = self.terminal.present(canvas, image)?;
+            let frame = self.graphics.take_scene_frame();
+            let present_stats = self.terminal.present(canvas, frame)?;
             let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
 
             let frame_end = Instant::now();
@@ -373,8 +371,8 @@ fn smooth(current: f32, sample: f32, alpha: f32) -> f32 {
     }
 }
 
-fn env_flag(name: &str) -> bool {
-    env::var(name).is_ok_and(|value| {
+fn env_flag(name: &str, legacy: &str) -> bool {
+    crate::env::string(name, legacy).is_some_and(|value| {
         matches!(
             value.to_ascii_lowercase().as_str(),
             "1" | "on" | "true" | "yes"

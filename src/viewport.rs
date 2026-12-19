@@ -69,12 +69,12 @@ impl fmt::Debug for Viewport {
 
 impl Viewport {
     /// Create a viewport, enabling the GPU backend automatically unless
-    /// `HATCHWICK_GPU=0|off|false|cpu` is set. Any GPU failure falls back to
+    /// `TERMFORGE_GPU=0|off|false|cpu` is set. Any GPU failure falls back to
     /// the software rasterizer.
     pub fn new(cells_width: i32, cells_height: i32, mode: PixelMode) -> Self {
         let (pixel_width, pixel_height) = pixel_size(cells_width.max(1), cells_height.max(1), mode);
         if gpu_disabled_by_env() {
-            let reason = Some("disabled by HATCHWICK_GPU".to_string());
+            let reason = Some("disabled by TERMFORGE_GPU".to_string());
             return Self::from_parts(
                 cells_width,
                 cells_height,
@@ -162,13 +162,46 @@ impl Viewport {
     pub fn resize(&mut self, cells_width: i32, cells_height: i32, mode: PixelMode) {
         let cells_width = cells_width.max(1);
         let cells_height = cells_height.max(1);
-        if (cells_width, cells_height, mode) == (self.cells_width, self.cells_height, self.mode) {
+        let (pixel_width, pixel_height) = pixel_size(cells_width, cells_height, mode);
+        self.set_surface(cells_width, cells_height, mode, pixel_width, pixel_height);
+    }
+
+    /// Size the framebuffer to an explicit pixel resolution for the given cell
+    /// rectangle, keeping the active resolution mode unchanged.
+    pub fn resize_pixels(
+        &mut self,
+        cells_width: i32,
+        cells_height: i32,
+        pixel_width: i32,
+        pixel_height: i32,
+    ) {
+        let mode = self.mode;
+        self.set_surface(
+            cells_width.max(1),
+            cells_height.max(1),
+            mode,
+            pixel_width.max(1),
+            pixel_height.max(1),
+        );
+    }
+
+    fn set_surface(
+        &mut self,
+        cells_width: i32,
+        cells_height: i32,
+        mode: PixelMode,
+        pixel_width: i32,
+        pixel_height: i32,
+    ) {
+        let same = (cells_width, cells_height, mode)
+            == (self.cells_width, self.cells_height, self.mode)
+            && (pixel_width, pixel_height) == (self.framebuffer.width(), self.framebuffer.height());
+        if same {
             return;
         }
         self.cells_width = cells_width;
         self.cells_height = cells_height;
         self.mode = mode;
-        let (pixel_width, pixel_height) = pixel_size(cells_width, cells_height, mode);
         self.framebuffer
             .resize(pixel_width, pixel_height, Rgb::default());
         if let Some(gpu) = self.gpu.as_mut()
@@ -328,6 +361,27 @@ mod tests {
     fn halfblock_and_quadrant_sizes_match_pixel_packing() {
         assert_eq!(pixel_size(20, 10, PixelMode::HalfBlock), (20, 20));
         assert_eq!(pixel_size(20, 10, PixelMode::Quadrant), (40, 20));
+    }
+
+    #[test]
+    fn explicit_pixel_resize_and_mode_resize_restore_dimensions() {
+        let mut viewport = Viewport::new_software(10, 5, PixelMode::Quadrant);
+        viewport.resize_pixels(10, 5, 30, 17);
+        assert_eq!(
+            (
+                viewport.framebuffer().width(),
+                viewport.framebuffer().height()
+            ),
+            (30, 17)
+        );
+        viewport.resize(10, 5, PixelMode::Quadrant);
+        assert_eq!(
+            (
+                viewport.framebuffer().width(),
+                viewport.framebuffer().height()
+            ),
+            (20, 10)
+        );
     }
 
     #[test]
