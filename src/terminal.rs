@@ -177,10 +177,7 @@ impl Terminal {
         if enhanced
             && execute!(
                 stdout,
-                PushKeyboardEnhancementFlags(
-                    KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                        | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                )
+                PushKeyboardEnhancementFlags(keyboard_enhancement_flags())
             )
             .is_err()
         {
@@ -305,6 +302,15 @@ impl Drop for Terminal {
         let _ = self.stdout.flush();
         let _ = terminal::disable_raw_mode();
     }
+}
+
+/// Keyboard protocol flags requested from terminals that support progressive
+/// enhancement. Plain-text keys such as `a` and `d` only report repeat and
+/// release events when they are encoded as escape codes too.
+fn keyboard_enhancement_flags() -> KeyboardEnhancementFlags {
+    KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+        | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
 }
 
 const QUADRANT_GLYPHS: [char; 16] = [
@@ -567,6 +573,14 @@ mod tests {
         assert_eq!(out.len(), first_len);
         assert_eq!(style.fg, red);
         assert!(String::from_utf8_lossy(&out).contains("38;2;255;0;0"));
+    }
+
+    #[test]
+    fn keyboard_enhancement_requests_event_types_for_text_keys() {
+        let flags = keyboard_enhancement_flags();
+        assert!(flags.contains(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
+        assert!(flags.contains(KeyboardEnhancementFlags::REPORT_EVENT_TYPES));
+        assert!(flags.contains(KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES));
     }
 
     #[test]

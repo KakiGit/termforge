@@ -138,7 +138,7 @@ If any step fails — missing libraries, no EGL display, shader/FBO failure, a G
 
 ### Mouse and keyboard input
 
-- The terminal layer enables SGR mouse reporting (`1006`) with button and drag tracking (`1000` + `1002`) through crossterm, plus the Kitty keyboard protocol when supported for key-release events.
+- The terminal layer enables SGR mouse reporting (`1006`) with button and drag tracking (`1000` + `1002`) through crossterm, plus the Kitty keyboard protocol when supported for key-release events. It requests disambiguated escape codes, event types, and all keys as escape codes, so plain-text keys such as `a` and `d` also report repeats and releases.
 - In Termagotchi's 3D Studio, left-button drag orbits (`yaw`/`pitch`), the wheel zooms, and `R` resets the camera. In the main game, the care action bars are clickable.
 - Raw mode, alternate screen, mouse capture, and cursor visibility are always restored on drop and in a panic hook.
 
