@@ -19,7 +19,7 @@ use super::terminal::{InputEvent, InputReader, Terminal, TimedInput};
 
 const ABSENCE_GAP: Duration = Duration::from_secs(5);
 const MAX_ACTIVE_STEP: Duration = Duration::from_secs(2);
-const CELL_BYTES_PER_SECOND: f32 = 1_200_000.0;
+const CELL_BYTES_PER_SECOND: f32 = 10_000_000.0;
 const IMAGE_BYTES_PER_SECOND: f32 = 6_000_000.0;
 const MAX_FRAME_MS: f32 = 200.0;
 const DEBUG_BG: Color = Color::Rgb {
@@ -510,7 +510,9 @@ mod tests {
         let base = Duration::from_millis(16);
         let idle = adaptive_interval(base, 1_000.0, false);
         assert!((idle.as_secs_f32() - base.as_secs_f32()).abs() < 1e-4);
-        let heavy_cells = adaptive_interval(base, 90_000.0, false);
+        let normal_cells = adaptive_interval(base, 90_000.0, false);
+        assert!((normal_cells.as_secs_f32() - base.as_secs_f32()).abs() < 1e-4);
+        let heavy_cells = adaptive_interval(base, 250_000.0, false);
         assert!(heavy_cells > base);
         let heavy_image = adaptive_interval(base, 90_000.0, true);
         assert!((heavy_image.as_secs_f32() - base.as_secs_f32()).abs() < 1e-4);

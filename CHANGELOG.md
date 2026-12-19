@@ -4,6 +4,12 @@ All notable changes to Termforge are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-19
+
+### Fixed
+
+- Improved cell-mode frame rate in tmux, podman/container exec, and SSH sessions by raising the adaptive cell-output budget from 1.2 MB/s to 10 MB/s. Heavy frames still slow down smoothly instead of flooding slow terminals.
+
 ## [0.1.1] - 2026-12-19
 
 ### Fixed
