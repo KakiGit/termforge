@@ -4,6 +4,12 @@ All notable changes to Termforge are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-19
+
+### Fixed
+
+- Terminal size is now queried live on every frame instead of returning the last presented dimensions. Resizing the terminal now redraws the game at the new cell size immediately.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

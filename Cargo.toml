@@ -1,6 +1,6 @@
 [package]
 name = "termforge"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A GPU-accelerated 2D/3D shell game engine for the terminal with HD block-cell rendering and timestamped input."
 license = "MIT"

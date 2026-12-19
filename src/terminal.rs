@@ -276,11 +276,10 @@ impl Terminal {
         self.enhanced
     }
 
-    /// Current terminal size in cells.
+    /// Current terminal size in cells, queried live so resizes take effect on
+    /// the next frame. The cached `width`/`height` track only the last
+    /// presented frame for diffing and screen-clear detection.
     pub fn size(&self) -> io::Result<(u16, u16)> {
-        if self.width > 0 && self.height > 0 {
-            return Ok((self.width, self.height));
-        }
         terminal::size()
     }
 }
