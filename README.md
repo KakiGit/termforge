@@ -16,6 +16,8 @@ cargo add termforge
 ```sh
 # Interactive 3D mouse-orbit demo (drag rotate, wheel zoom, Space spin, Q quit)
 cargo run --example spin
+# Deterministic 3D mesh -> Termforge projection -> pixel-art sprite pipeline
+cargo run --release --example sprite_pipeline -- model.tmesh out_dir
 ```
 
 <p align="center">
@@ -107,6 +109,7 @@ view.blit(&mut canvas, 0, 0);
 | `raster` | Pure-Rust z-buffered software rasterizer |
 | `framebuffer` | CPU RGBA framebuffer + `Rgb` |
 | `mesh` | Indexed `Mesh`, `Vertex`, procedural sphere/cube/cylinder/cone |
+| `pixel_art` | Deterministic 3D-render → palette-mapped pixel-art sprite conversion (`ArtClass`, `PixelSprite`, `quantize_render`) |
 | `math` | `Vec3`, `Mat4`, perspective/look-at, orbit `Camera` |
 | `caps` | Terminal capability, color, and cell-pixel probes |
 | `kitty` | Kitty graphics protocol PNG scene presentation with tmux passthrough |
@@ -159,6 +162,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo run --example spin
+# Deterministic 3D mesh -> Termforge projection -> pixel-art sprite pipeline
+cargo run --release --example sprite_pipeline -- model.tmesh out_dir
 ```
 
 ## License

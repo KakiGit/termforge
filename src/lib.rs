@@ -81,6 +81,7 @@ pub mod input;
 pub mod kitty;
 pub mod math;
 pub mod mesh;
+pub mod pixel_art;
 pub mod raster;
 pub mod runtime;
 pub mod terminal;
@@ -97,6 +98,7 @@ pub use input::{Direction, DirectionInput};
 pub use kitty::{SceneFrame, SceneImage};
 pub use math::{Camera, Mat4, Vec3};
 pub use mesh::{Mesh, Vertex};
+pub use pixel_art::{ArtClass, PixelSprite, QuantizeOptions, quantize_render};
 pub use raster::{RenderStats, SoftwareRenderer};
 pub use runtime::{Engine, EngineMetrics, ShellGame};
 pub use terminal::{InputEvent, InputReader, PresentStats, Terminal, TimedInput};
@@ -106,8 +108,8 @@ pub use viewport::{RenderBackend, Viewport};
 /// Common imports for shell games built on Termforge.
 pub mod prelude {
     pub use super::{
-        Camera, Canvas, Cell, Delta, Direction, DirectionInput, Engine, EngineConfig,
-        EngineGraphics, Framebuffer, Mat4, Mesh, PixelMode, RenderBackend, Rgb, ShellGame,
-        SoftwareRenderer, Vec3, Viewport,
+        ArtClass, Camera, Canvas, Cell, Delta, Direction, DirectionInput, Engine, EngineConfig,
+        EngineGraphics, Framebuffer, Mat4, Mesh, PixelMode, PixelSprite, QuantizeOptions,
+        RenderBackend, Rgb, ShellGame, SoftwareRenderer, Vec3, Viewport,
     };
 }
