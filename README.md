@@ -18,6 +18,10 @@ cargo add termforge
 cargo run --example spin
 ```
 
+<p align="center">
+  <img src="assets/spin.gif" alt="Termforge spin example: a rotating 3D crystal with a golden ring rendered in HD 2x2 quadrant blocks in the terminal." width="1000">
+</p>
+
 ## Why Termforge
 
 - **One engine start → game start.** `Engine::start()` enters the terminal, creates the single `EngineGraphics` context, and runs any `ShellGame` implementation through `Engine::run_game()`.
