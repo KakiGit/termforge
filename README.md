@@ -128,8 +128,24 @@ See [`docs/ENGINE.md`](docs/ENGINE.md) for the architecture, input/timing design
 
 ## Projects using Termforge
 
-- [Termagotchi](https://github.com/KakiGit/Termagotchi) — a cozy pixel-art terminal pet with a 3D Studio.
+- [Termagotchi](https://github.com/KakiGit/Termagotchi) — a cozy pixel-art terminal pet powered by Termforge.
 - [Termpire](https://github.com/KakiGit/Termpire) — a bullet-heaven survivor game with procedurally generated gear and a 4×3 Depot.
+
+## Showcase: Termagotchi's 3D Studio
+
+<p align="center">
+  <img src="assets/studio-3d.png" alt="Termagotchi's 3D Studio: an egg, a child companion, and a crowned adult Spark rendered as low-poly 3D models on gold-rimmed pedestals using 2x2 quadrant blocks in the terminal." width="800">
+</p>
+
+[Termagotchi](https://github.com/KakiGit/Termagotchi) runs its whole game on Termforge. Press `V` in Hearth mode to open an interactive 3D Studio that renders your actual companion — current stage, species, and rolled palette — as a chunky low-poly figurine on a gold-rimmed pedestal, using only the public engine API.
+
+- **One renderer for the whole game** — the pixel meadow, Catch the Stars, 3D Studio, and UI scenes share the same `EngineGraphics` context. There is no per-scene graphics switch: the whole game is GPU-accelerated or CPU-rendered, and the whole game uses the same resolution mode.
+- **GPU accelerated, with automatic fallback** — headless EGL + OpenGL ES is loaded at runtime. 3D pets are rasterized by the GPU while 2D scenes are uploaded and composited through the same GPU framebuffer. If EGL/GLES or any GPU step fails, the entire game falls back to the pure-Rust software renderer.
+- **Real 3D geometry** — procedural low-poly companion meshes for every life stage, with unique crowns for Spark, Dewdrop, and Pebble.
+- **HD 2×2 terminal pixels everywhere** — every scene packs 4 pixels per terminal cell using a best-two-colour partition for each 2×2 square. `TERMFORGE_RESOLUTION=half` switches the entire game — 2D and 3D — to classic half-block cells.
+- **Mouse and keyboard camera** — drag to orbit and rotate, scroll or `+`/`-` to zoom, WASD/arrows to orbit, `R` to reset, and `V`/`Esc` to return.
+- **Smooth presentation that fits the terminal** — in Ghostty/Kitty, Termforge stacks a compact smoothly-scaled background under a crisp native-resolution transparent foreground for 60 fps gradients and subpixel sprite motion even when zoomed far out; WezTerm/Konsole use the single-image Kitty path. In tmux/legacy cell mode it emits compact run-batched ANSI diffs with persistent style caching and adaptive pacing.
+- **Works over SSH and tmux** — block-cell rendering needs no image passthrough, and the software renderer keeps the full 3D Studio available without a GPU.
 
 ## Development
 
